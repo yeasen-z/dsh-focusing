@@ -1,5 +1,56 @@
 # 更新记录
 
+## 0.3.0-dev.1（2026-12-30）
+
+### 定位
+
+- Focusing 重新定位为 DSH 之上的工作区体验层与跨来源证据层；删除纯本地独立网页模式，只保留 DSH 内部的本地网页桥接。
+
+### 工作区体验
+
+- 新增可选的 Focusing 工作区侧栏（默认关闭）：按工作区分组展示 DSH 原生会话与 Codex / Claude Code 导入会话；关闭或卸载恢复 DSH 原生侧栏。
+- 侧栏使用专用轻量接口 `/api/dsh-focusing.sidebar`，只返回导入来源的必要字段与来源状态。
+- 新增工作区首页与统一的 App Shell 外壳（拖拽条、导航、页面画布、弹窗/提示层）。
+
+### 周复盘
+
+- 新增确定性周证据包 `focus_week_evidence`（只读工具）：按 IANA 时区解析 ISO 周或显式范围，按工作区/项目产出会话、改动文件、命令、验证类命令、失败、未完成会话、待办、覆盖警告与引用。
+- 新增内嵌 `weekly-review` Skill，经 DSH `ctx.skills.register` 注册，适用于任意及定时任务新建的会话。
+- 新增周复盘配置与 DSH Schedule 适配：`GET/POST /api/dsh-focusing.weekly` 管理每周任务（创建/更新/暂停/恢复/立即运行/删除），Focusing 本身不调度。
+- 新增周复盘页面（Workbench「周复盘」）：配置表单、Schedule 状态卡片、操作按钮、历史周次与报告正文。
+- 新增轻量报告账本：从 DSH Schedule 投递历史同步周次、读取目标会话最终回复并缓存；全局 `focus_week_evidence` 附带上一期报告提取的 `previousReview` 供跨周对照。
+- 周复盘页面在任务执行中或报告仍为生成中时每 5 秒自动刷新，状态落定后停止轮询。
+- 历史周复盘报告支持复制 Markdown 与下载（文件名带周次）。
+- 新增 GitHub Actions 工作流，在 Node 22/24 上运行语法检查、全量测试与打包预检。
+- 旧版「整理与报告」默认改为只读保留：隐藏按模板生成与模板编辑，已有报告仍可查看、复制、下载，并提供「前往周复盘」入口；需要迁移期兼容时可在「设置 → 界面」开启「旧版报告生成与模板编辑」。
+- 旧版报告结果页在只读模式下同样隐藏重新生成、删除、追问与重试入口；会话交接（handoff）仍保留在上下文记录流程中不受影响。
+- 历史问答收敛第一步：新增默认关闭的「设置 → 界面 → 原生会话历史工具」开关，开启后任意 DSH 会话可使用只读的 `focus_list_sessions`、`focus_read_session`、`focus_activity`；同时注册内嵌 `history-ask` Skill。Focusing 自有的问答页面暂保留。
+- 清理仓库根目录三个无引用的旧设计原型 HTML；README 补充重设计新增的界面开关说明。
+- 历史周复盘报告新增「打开原会话」，可直接进入生成该报告的 DSH 会话。
+- Focusing 自有历史会话中的 `focus_week_evidence` 现在也附带上一期已保存报告的 `previousReview`（与全局周复盘工具一致）。
+- 新增默认关闭的界面偏好「隐藏 Focusing 历史问答页」：开启后移除旧问答导航入口与会话栏，访问旧问答视图时回到首页；历史问答改在原生 DSH 会话中使用（配合原生会话历史工具与 `history-ask` Skill）。
+- 周复盘首次配置时按浏览器本地 IANA 时区预填（此前默认 UTC）；已保存的配置仍以保存值为准。
+- 修复周复盘自动刷新会重置正在编辑的表单问题：后台轮询保留未保存的输入，仅在首次加载或显式保存/安排任务后重置表单。
+- 工作区侧栏在导入来源仍有待索引会话时每 3 秒自动刷新，索引完成后停止；不再只能等窗口重新获得焦点。
+- 工作区侧栏分组优化：导入会话按规范化路径预建索引，避免对每个工作区全量扫描导入会话（O(工作区×导入会话)）；新增数百工作区/导入会话的规模测试。
+- 历史问答收敛默认状态：原生会话历史工具默认开启，旧 Focusing 历史问答页默认隐藏（均可在设置 → 界面中改回）；测试中需要旧问答页的用例显式开启。
+- 后端旧报告入口默认停用：未开启「旧版报告生成与模板编辑」时，旧 digest 生成/重试/删除与模板写入、原生报告请求均返回 `retired`（HTTP 403）；已有报告与模板的读取/导出、交接（handoff）流程保持可用。
+- 移除「整理与报告」一级导航入口和首页「最近的整理结果」区块；旧报告只读页面仅保留内部兼容，不再作为入口。
+- **下线「专注纠偏」**：移除 Host 侧 `session/event` 观察、`tools/pre-execute` 硬拦截、`agent/pre-step` 软提示与子代理诊断（DSH 自带的 `dsh-repeat-tool-reminder` 已覆盖重复工具调用提醒）；删除 `/api/dsh-focusing.analyze`、`/api/dsh-focusing.preview` 两个路由、分析历史存储与 `lib/detector.mjs`、`lib/correction.mjs`、`lib/signals.mjs`、`tools/replay.mjs`。`/api/dsh-focusing.state` 的响应不再包含 `review*`、`analyzing`、`signals`、`risk`、`diagnostics` 与 `config` 字段。
+- 客户端移除「专注纠偏」导航项、单会话面板、`Workbench.FocusPanel`、设置里的「专注纠偏的内容」标签页与提示词预览按钮；`cordis.patch.yml` 不再声明 soft/hard/budget/subagent/goalDrift 配置。
+- Host 入口头部注释与 README 同步说明：插件不再观察或干预 Agent 循环。
+- 移除失去调用方的单会话分析提示词代码：`lib/review.mjs` 的 `runReview`/`buildReviewPrompt`/`reviewWithHostLlm`/`reviewWithExternal`/`finishReview`/`readCompletionText` 以及 `model-gateway.review`。
+- 新增「交付物」页：集中展示各会话显式交付（DSH `present` 的 `deliverables/presented` 事件）或工具创建的可浏览文件（HTML/SVG/PDF/图片/视频/表格/文档），记录绝对路径并按路径去重；每次列出都校验文件存在性，已删除或移动的文件不显示；支持复制路径、打开原会话。新增 `GET /api/dsh-focusing.artifacts`。
+- 清理：修复 `wb_scope` 文案键重复导致问答「交流范围」被报告「范围」覆盖的问题；移除未使用的旧版 `buildManualPrompt`。
+- `engines.dsh` 对齐为 `>=0.3.0-rc.5 <0.4.0`；新增 `npm run check` 语法检查脚本。
+- 修复历史顾问预设引用已移除的 `dsh-tool-executor-native`，改用 DSH 0.4 的 `dsh-tool-registry-native`；补充运行时兼容验证，避免预设在技能列表中显示为加载失败。
+
+### 验证
+
+- 隔离 `DSH_PROFILE_DIR` 运行全量测试通过（当前 712 项），语法检查与打包契约测试通过。
+- 在隔离 `DSH_HOME` + `DSH_PROFILE_DIR` 的临时 DSH 0.3.0-rc.5 web profile 中完成真实 Host 验证：插件组合加载、周复盘/侧栏路由响应、真实 Schedule 任务的创建/暂停/删除。
+- 尚未在真实浏览器中做视觉/交互验收，也未验证模型调用与到点自动投递。
+
 ## 0.2.3（2026-11-26）
 
 ### 界面

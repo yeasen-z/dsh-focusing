@@ -132,6 +132,28 @@ test("a detail page without its subject falls back instead of showing nothing", 
   app.restore();
 });
 
+test("a workspace page keeps its workspace across remounts and drops an invalid one", () => {
+  const store = session();
+  store.setItem("dsh-focusing.page", JSON.stringify({
+    view: "workspace",
+    workspace: { workspaceId: "w1", title: "App", path: "/work/app", project: "app" },
+  }));
+  let app = mount(store);
+  app.render([]);
+  const kept = JSON.parse(store._store.get("dsh-focusing.page"));
+  assert.equal(kept.view, "workspace");
+  assert.equal(kept.workspace.workspaceId, "w1");
+  assert.equal(kept.workspace.path, "/work/app");
+  app.restore();
+
+  const broken = session();
+  broken.setItem("dsh-focusing.page", JSON.stringify({ view: "workspace", workspace: { path: 42 } }));
+  app = mount(broken);
+  app.render([]);
+  assert.equal(JSON.parse(broken._store.get("dsh-focusing.page")).view, "home");
+  app.restore();
+});
+
 test("corrupt or unknown stored state falls back to home", () => {
   for (const stored of ["{not json", JSON.stringify({ view: "nope" }), JSON.stringify(null)]) {
     const store = session();
@@ -179,25 +201,6 @@ test("the selected record tag scope survives a remount", () => {
   app.restore();
 });
 
-test("the focus panel keeps its session, tab, search and roster filter", () => {
-  const store = session();
-  let app = mount(store);
-  const page = JSON.parse(JSON.stringify({
-    view: "focus", picked: "s-3", rosterTab: "reviews", rosterQuery: "后端", rosterFilter: "reviewed",
-    expandedGroups: { app: true },
-  }));
-  store.setItem("dsh-focusing.page", JSON.stringify(page));
-  // the panel reads the same memory the workbench wrote, so a remount sees it
-  app.render([]);
-  const saved = JSON.parse(store._store.get("dsh-focusing.page"));
-  assert.equal(saved.picked, "s-3", "the analysed session is kept");
-  assert.equal(saved.rosterTab, "reviews", "the panel tab is kept");
-  assert.equal(saved.rosterQuery, "后端", "the roster search is kept");
-  assert.equal(saved.rosterFilter, "reviewed", "the roster filter is kept");
-  assert.deepEqual(saved.expandedGroups, { app: true }, "opened folders are kept");
-  app.restore();
-});
-
 test("stored values are validated, not trusted", () => {
   const store = session();
   store.setItem("dsh-focusing.page", JSON.stringify({
@@ -218,11 +221,22 @@ test("stored values are validated, not trusted", () => {
   app.restore();
 });
 
-test("a remembered session that no longer exists falls back to the first", () => {
-  // Covered by the panel's guard; assert the rule is present and ordered after
-  // the roster arrives, so a stale id cannot leave the panel empty.
-  const guard = SOURCE.match(/A remembered session can be gone[\s\S]{0,600}?\},\s*\[sessions,\s*picked,\s*loadArchived\]\);/);
-  assert.ok(guard, "the panel must recover from a session that disappeared");
-  assert.match(guard[0], /shown\.some\(s=>s\?\.id===picked\)/, "it checks membership in what is visible");
-  assert.match(guard[0], /setPicked\(shown\[0\]\.id\)/, "and falls back to the first visible session");
+
+test("a stale implicit workspace directory filter is not restored and stays visible when set", () => {
+  const store = session();
+  store.setItem("dsh-focusing.page", JSON.stringify({ view: "records", recRange: "this-week", recWorkspaces: ["/old/博士开题报告"], recQuery: "abc" }));
+  const app = mount(store);
+  app.render([]);
+  const saved = JSON.parse(store._store.get("dsh-focusing.page"));
+  assert.deepEqual(saved.recWorkspaces, [], "a hidden directory filter from storage never locks the list to one old folder");
+  assert.equal(saved.recQuery, "abc", "explicit search text still restores");
+
+  const tree = app.render([0, "records", null, null, "", [], "", "", null, "", false, "", "this-week", "", "", ["/old/博士开题报告"], { ok: true, records: [], stats: { sessions: 0 } }]).tree;
+  const find = (n, pred, out = []) => { if (Array.isArray(n)) n.forEach(c => find(c, pred, out)); else if (n && typeof n === "object") { if (pred(n)) out.push(n); (n.children || []).forEach(c => find(c, pred, out)); } return out; };
+  const text = n => typeof n === "string" ? n : Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" ? (n.children || []).map(text).join("") : "";
+  const bars = find(tree, n => n.props?.className === "fw-active-filters");
+  assert.equal(bars.length, 1, "active directory filters are shown in a visible filter bar");
+  assert.match(text(bars[0]), /博士开题报告/);
+  const clearBtn = find(tree, n => n.type === "button" && n.props?.className === "fw-btn primary")[0];
+  assert.ok(clearBtn, "empty filtered list offers a one-click clear filters button");
 });

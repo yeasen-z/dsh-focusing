@@ -9,7 +9,7 @@ const dir = realpathSync(mkdtempSync(join(tmpdir(), "focusing-native-ask-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const text = value => ({ type: "text", text: value });
 
-function setup({ legacy = [], owned = [], onPrompt, onArchive, onRead } = {}) {
+function setup({ legacy = [], owned = [], onPrompt, onArchive, onRead, settingsStore } = {}) {
   const metadata = join(mkdtempSync(join(dir, "test-")), "sessions.json");
   const legacyFile = `${metadata}.legacy.json`;
   if (legacy.length) writeFileSync(legacyFile, JSON.stringify({ version: 1, asks: legacy }));
@@ -87,6 +87,7 @@ function setup({ legacy = [], owned = [], onPrompt, onArchive, onRead } = {}) {
   function mount() {
     return registerNativeAskRoutes(child, {
       file: metadata, legacyFile, setupAgent: async (_ctx, agent, entry) => prepared.push({ id: agent.id, scope: entry.scope }),
+      settingsStore,
     }).store;
   }
   const store = mount();
@@ -363,4 +364,13 @@ test("serializes prompt and archive across either ID spelling", async () => {
   assert.equal((await h.post({ id: ask.id, question: "third" })).reason, "read-only");
   assert.equal((await h.store.get(ask.id)).archived, true);
   assert.equal(h.prompts.length, 2);
+});
+
+test("legacy report requests are refused when the migration switch is off", async () => {
+  const h = setup({ settingsStore: { get: () => ({ legacyReportsEnabled: false }) } });
+  const refused = await h.post({ question: "weekly report", range: "this-week", report: { request: "weekly report", kind: "weekly" } });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, "retired");
+  assert.equal(refused.status, 403);
+  assert.equal(h.prompts.length, 0, "no model turn starts for a retired report request");
 });

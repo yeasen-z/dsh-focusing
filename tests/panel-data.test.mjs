@@ -155,12 +155,7 @@ function routeHarness(sessions, agents = sessions.map(s => ({ id: s.id }))) {
   }
   const get = async (id, known) => (await routes.get("/api/dsh-focusing.state")
     .fetch(new Request(`http://localhost/api/dsh-focusing.state${id ? `?session=${id}${known ? `&known=${encodeURIComponent(known)}` : ""}` : ""}`))).json();
-  const analyze = async id => (await routes.get("/api/dsh-focusing.analyze")
-    .fetch(new Request("http://localhost/api/dsh-focusing.analyze", {
-      method: "POST",
-      body: JSON.stringify({ session: id }),
-    }))).json();
-  return { get, analyze, routes };
+  return { get, routes };
 }
 
 test("route returns object roster and refreshes it on selected polls without conflating idle and running", async () => {
@@ -176,7 +171,7 @@ test("route returns object roster and refreshes it on selected polls without con
   assert.equal(selected.toolCalls, 1);
   assert.equal(selected.goal, "Task A");
   assert.equal(selected.recent.find(x => x.cmd)?.cmd, "node MyScript.js --Name=Alice");
-  assert.deepEqual(selected.diagnostics, []);
+  assert.equal(selected.diagnostics, undefined, "the retired diagnosis feed is gone");
   sessions.push(session("b", [human("Task B"), event("turn/start", { turn: 1 })]));
   assert.equal((await get("a")).sessions.length, 2);
   // A durable turn/start is NOT liveness: with no live agent registered the
@@ -195,110 +190,6 @@ test("running means a live agent, not merely a started turn", async () => {
   const byId = Object.fromEntries(roster.sessions.map(s => [s.id, s.status]));
   assert.equal(byId.alive, "running");
   assert.equal(byId.orphaned, "idle");
-});
-
-test("analysis names its real blocker when the host has no model service", async () => {
-  const a = session("a", [human("Task A"), event("turn/start", { turn: 1 }), call()]);
-  // No live agent is no longer a blocker: the review calls the model directly.
-  // A missing model service is the real blocker, and it must be named.
-  const { analyze } = routeHarness([a], []);
-  const noLlm = await analyze("a");
-  assert.equal(noLlm.ok, false);
-  assert.equal(noLlm.reason, "no-llm");
-  assert.equal(noLlm.review, null);
-  assert.equal((await analyze("nope")).reason, "no-session");
-  assert.equal((await analyze(undefined)).reason, "bad-request");
-});
-
-test("manual analysis keeps one result and never re-runs by itself", async () => {
-  let calls = 0;
-  const a = session("a", [human("Task A"), event("turn/start", { turn: 1 }), call()]);
-  const routes = new Map();
-  const services = {
-    sessions: { list: () => [a], get: id => (id === "a" ? a : undefined) },
-    agents: { list: () => [], get: () => undefined },
-    agentDefaultModel: { currentSelection: () => ({ provider: "deepseek", model: "v4.1-flash" }) },
-    // The review calls the model directly; no agent and no subagent provider.
-    llm: {
-      stream: () =>
-        (async function* () {
-          calls += 1;
-          yield { type: "text-delta", text: "VERDICT: NORMAL\nEVIDENCE: one file, legitimately edited twice." };
-          yield { type: "finish", reason: { kind: "stop" } };
-        })(),
-    },
-  };
-  const ctx = {
-    get: name => services[name], on: () => {},
-    inject: (keys, callback) => {
-      if (!keys.includes("connection")) return;
-      callback({
-        connection: { fetch: { register: v => { routes.set(v.path, v); return () => {}; } } },
-        get: name => services[name],
-        effect: fn => fn(),
-      });
-    },
-  };
-  apply(ctx);
-  const post = async () => (await routes.get("/api/dsh-focusing.analyze").fetch(
-    new Request("http://localhost/api/dsh-focusing.analyze", { method: "POST", body: JSON.stringify({ session: "a" }) }),
-  )).json();
-  const get = async () => (await routes.get("/api/dsh-focusing.state").fetch(
-    new Request("http://localhost/api/dsh-focusing.state?session=a"),
-  )).json();
-
-  const first = await post();
-  assert.equal(first.ok, true);
-  assert.equal(first.review.stuck, false);
-  assert.match(first.review.reason, /legitimately edited/);
-  assert.equal(calls, 1);
-
-  // Polling the panel must not spend another model turn.
-  for (let i = 0; i < 3; i += 1) {
-    const view = await get();
-    assert.equal(view.review.stuck, false);
-    assert.equal(view.analyzing, false);
-  }
-  assert.equal(calls, 1);
-});
-
-test("analysis works on a finished conversation with no live agent", async () => {
-  const a = session("done", [
-    human("Task A"),
-    event("turn/start", { turn: 1 }),
-    call(),
-    event("turn/end", { turn: 1, reason: { kind: "completed" } }),
-  ]);
-  const routes = new Map();
-  const services = {
-    sessions: { list: () => [a], get: id => (id === "done" ? a : undefined) },
-    agents: { list: () => [], get: () => undefined },
-    agentDefaultModel: { currentSelection: () => ({ provider: "p", model: "m" }) },
-    llm: {
-      stream: () =>
-        (async function* () {
-          yield { type: "text-delta", text: "VERDICT: STUCK\nEVIDENCE: same command failed twice." };
-          yield { type: "finish", reason: { kind: "stop" } };
-        })(),
-    },
-  };
-  const ctx = {
-    get: name => services[name], on: () => {},
-    inject: (keys, callback) => {
-      if (!keys.includes("connection")) return;
-      callback({
-        connection: { fetch: { register: v => { routes.set(v.path, v); return () => {}; } } },
-        get: name => services[name],
-        effect: fn => fn(),
-      });
-    },
-  };
-  apply(ctx);
-  const result = await (await routes.get("/api/dsh-focusing.analyze").fetch(
-    new Request("http://localhost/api/dsh-focusing.analyze", { method: "POST", body: JSON.stringify({ session: "done" }) }),
-  )).json();
-  assert.equal(result.ok, true);
-  assert.equal(result.review.stuck, true);
 });
 
 test("user and assistant messages become message rows in order, beside the tool rows", () => {

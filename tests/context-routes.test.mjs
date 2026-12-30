@@ -1,6 +1,6 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, realpathSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { registerContextRoutes } from "../lib/context-routes.mjs";
@@ -54,7 +54,7 @@ function setup(answer, extra = {}) {
     effect: fn => fn(),
     connection: { fetch: { register: r => { routes.set(r.path, r); return () => {}; } } },
   };
-  const settings = normalizeSettings({});
+  const settings = normalizeSettings({ legacyReportsEnabled: true, ...(extra.settings ?? {}) });
   const digestFile = extra.digestFile ?? join(dir, `d-${Math.random()}.json`);
   registerContextRoutes(child, { ...extra, settingsStore: { get: () => settings }, digestFile });
   const call = async (path, init) => (await routes.get(path.split("?")[0]).fetch(new Request(`http://x${path}`, init))).json();
@@ -212,8 +212,12 @@ test("delete removes a saved digest", async () => {
   const h = setup('{"title":"t"}');
   const started = await h.post("/api/dsh-focusing.digest", { request: "本周", offset: 480 });
   await waitDone(h, started.digest.id);
+  const snapshotsDir = `${h.digestFile}.snapshots`;
+  const snapshotFiles = () => { try { return readdirSync(snapshotsDir); } catch (error) { if (error.code === "ENOENT") return []; throw error; } };
+  assert.ok(snapshotFiles().length > 0, "the finished report froze its source into snapshots");
   assert.equal((await h.post("/api/dsh-focusing.digest", { action: "delete", id: started.digest.id })).ok, true);
   assert.equal((await h.call("/api/dsh-focusing.digests")).digests.length, 0);
+  assert.deepEqual(snapshotFiles(), [], "deleting the report also deleted its snapshots");
 });
 
 
@@ -471,4 +475,18 @@ test("a question searches a window, not the whole archive, and can be widened on
   const alone = setup(JSON.stringify({ title: "t", summary: "s", projects: [], days: [], next: [], sections: [] }), {});
   const odd = await alone.post("/api/dsh-focusing.ask", { question: "q", offset: 480, range: "not-a-range" });
   assert.equal(odd.ask.range, "last-30d", "an unknown key falls back to the default rather than opening everything");
+});
+
+test("legacy report generation and template editing are refused by default, while reading stays available", async () => {
+  const h = setup(JSON.stringify({ title: "t", summary: "s", projects: [], days: [], next: [], sections: [] }), { settings: { legacyReportsEnabled: false } });
+  const generated = await h.post("/api/dsh-focusing.digest", { request: "today" });
+  assert.equal(generated.ok, false);
+  assert.equal(generated.reason, "retired");
+  const template = await h.post("/api/dsh-focusing.templates", { action: "create", name: "x", instruction: "y" });
+  assert.equal(template.ok, false);
+  assert.equal(template.reason, "retired");
+  const listed = await h.call("/api/dsh-focusing.digests");
+  assert.equal(listed.ok, true, "existing reports stay readable");
+  const templates = await h.call("/api/dsh-focusing.templates");
+  assert.equal(templates.ok, true, "templates can still be listed for compatibility");
 });

@@ -13,9 +13,11 @@ function load() {
   globalThis.window = { __ModuleLoader__: { load: d => { captured = d; } } };
   globalThis.fetch ??= async () => ({ ok: true, json: async () => ({}) });
   const listeners = [];
-  const scrim = { classList: { _on: null, toggle(_c, on) { this._on = on; } }, focus() {}, querySelectorAll: () => [] };
+  const effects = [];
+  const scrim = { classList: { _on: null, toggle(_c, on) { this._on = on; } }, focus() { this.focusCount = (this.focusCount || 0) + 1; }, querySelectorAll: () => [] };
   globalThis.document = {
     __listeners: listeners, scrim,
+    activeElement: null,
     addEventListener: (type, fn) => listeners.push({ type, fn }),
     removeEventListener: (type, fn) => { const i = listeners.findIndex(l => l.fn === fn); if (i >= 0) listeners.splice(i, 1); },
     body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {} }),
@@ -26,7 +28,7 @@ function load() {
   const React = {
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     Fragment: "Fragment",
-    useEffect: fn => { fn(); },
+    useEffect: fn => { const dispose = fn(); if (typeof dispose === "function") effects.push(dispose); },
     useRef: v => ({ current: v ?? globalThis.document.scrim }),
     useCallback: f => f,
     useState: init => { const i = index++; if (!(i in states)) states[i] = init; return [states[i], next => { states[i] = typeof next === "function" ? next(states[i]) : next; }]; },
@@ -43,7 +45,7 @@ function load() {
     states = preset; index = 0;
     return Dialog({ t: k => dict[k] ?? k, subscribeLocale: () => () => {}, open: true, onClose: () => {}, ...(typeof preset === "object" && !Array.isArray(preset) ? preset : {}) });
   };
-  return { render, dict };
+  return { render, dict, scrim, dispose: () => { while (effects.length) effects.pop()(); } };
 }
 
 const text = n => typeof n === "string" ? n : Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" ? (n.children || []).map(text).join("") : "";
@@ -69,7 +71,8 @@ test("the settings are a centered dialog with a scrim, mounted once", () => {
   assert.equal(dialog.props["aria-modal"], "true");
   // A single global scope, stated inside the dialog.
   const all = text(tree);
-  for (const key of ["settingsScope1", "settingsScope2", "settingsScope3", "settingsScope4"]) assert.ok(all.includes(dict[key]), key);
+  for (const key of ["settingsScope1", "settingsScope2", "settingsScope3"]) assert.ok(all.includes(dict[key]), key);
+  assert.equal(all.includes("专注纠偏"), false, "retired capabilities are not promised by settings");
 });
 
 test("the model is chosen from what DSH reports; no free-text model id", () => {
@@ -131,15 +134,13 @@ test("an unchanged form cannot be saved and says so", () => {
   assert.ok(text(tree).includes(dict.settingsClean));
 });
 
-test("the focus-guard prompt and content switches share the same dialog", () => {
+test("the settings dialog no longer carries the retired focus-guard tab", () => {
   const { render, dict } = load();
-  const tree = render(set({ tab: "focus" }));
-  assert.ok(text(tree).includes(dict.settingsTabFocus), "a tab holds the focus-guard content");
-  const textarea = find(tree, n => n.type === "textarea")[0];
-  assert.equal(textarea.props.value, "You are a careful reviewer.", "the persona is editable here");
-  assert.equal(find(tree, n => n.props?.type === "checkbox").length, 4, "four content switches");
+  const tree = render(set());
   const tabs = find(tree, n => n.props?.role === "tab").map(deep);
-  assert.deepEqual(tabs, [dict.settingsTabModel, dict.settingsTabFocus, dict.settingsTabSources, dict.settingsTabInterface]);
+  assert.deepEqual(tabs, [dict.settingsTabModel, dict.settingsTabSources, dict.settingsTabInterface]);
+  assert.ok(!tabs.includes(dict.settingsTabFocus), "the focus-guard content tab is gone");
+  assert.equal(find(tree, n => n.type === "textarea").length, 0, "its persona editor went with it");
 });
 
 test("the sources tab holds the archived switch and the Codex import", () => {
@@ -189,7 +190,7 @@ test("the connection test reports success and failure in place", async () => {
   assert.ok(text(render(set({ test: { ok: false, reason: "bad-key", detail: "HTTP 401" } }))).includes(dict.settingsTestFailed));
 });
 
-test("Escape closes the dialog and focus is kept inside it", () => {
+test("Escape closes the dialog", () => {
   const { render } = load();
   render(set());
   const keydown = globalThis.document.__listeners.find(l => l.type === "keydown");
@@ -200,6 +201,19 @@ test("Escape closes the dialog and focus is kept inside it", () => {
   const handler = globalThis.document.__listeners.find(l => l.type === "keydown");
   handler.fn({ key: "Escape", stopPropagation() {} });
   assert.equal(closed, 1, "Escape closes the dialog");
+});
+
+test("the dialog receives initial focus and restores the opener on close", async () => {
+  const { render, scrim, dispose } = load();
+  const opener = { isConnected: true, focusCount: 0, focus() { this.focusCount++; } };
+  globalThis.document.activeElement = opener;
+  const tree = render(set());
+  const dialog = find(tree, n => n.props?.role === "dialog")[0];
+  assert.equal(dialog.props.tabIndex, -1, "the dialog container is programmatically focusable");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(scrim.focusCount, 1, "initial focus moves into the dialog");
+  dispose();
+  assert.equal(opener.focusCount, 1, "closing restores focus to the opener");
 });
 
 test("a silent provider is named, not just an empty dropdown", () => {
@@ -235,25 +249,34 @@ test("a model id that contains a slash survives the picker", () => {
   assert.deepEqual([states[3].provider, states[3].model], ["magpie", "copilot/auto"], "provider and the whole model id are kept");
 });
 
-test("focusing a field cannot repaint it in any stylesheet", () => {
-  // The three stylesheets (workbench .fw, settings .fws, focus guard .fz) each
-  // used to draw an accent outline on a focused field. A field must look the
-  // same focused and unfocused, everywhere, so every stylesheet carries an
-  // explicit !important opt-out for fields while buttons keep their ring.
-  for (const [name, re] of [
-    ["settings", /\/\* Focus must not repaint a field[\s\S]*?\}/],
-    ["workbench", /\.fw input:focus,[^{]*\{[^}]*\}/],
-    ["focus guard", /\.fz input:focus,[^{]*\{[^}]*\}/],
-  ]) {
-    const block = SOURCE.match(re);
-    assert.ok(block, `${name}: fields must carry a no-repaint focus rule`);
-    assert.match(block[0], /outline:none!important/, `${name}: no outline`);
-    assert.match(block[0], /box-shadow:none!important/, `${name}: no shadow`);
-  }
-  assert.ok(!/fws-kbd/.test(SOURCE), "the keyboard opt-in is gone");
+test("pointer focus is quiet and keyboard focus stays visible in both stylesheets", () => {
+  const settings = SOURCE.match(/\.fws input:focus,\.fws select:focus,\.fws textarea:focus,[\s\S]*?border-color:var\(--fws-line-strong\)!important;background:var\(--fws-field\)!important;[\s\S]*?\}/)?.[0] ?? "";
+  assert.match(settings, /outline:none!important/);
+  assert.match(settings, /box-shadow:none!important/);
+  const workbench = SOURCE.match(/\.fw input:focus,[^{]*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(workbench, /outline:none/);
+  assert.match(workbench, /box-shadow:none/);
+  assert.match(SOURCE, /\.fws input:focus-visible,\.fws select:focus-visible,\.fws textarea:focus-visible[^{]*\{outline:2px solid var\(--fws-accent\)!important/);
+  assert.match(SOURCE, /\.fw :is\(input,textarea,select\):focus-visible\{outline:2px solid var\(--blue\)/);
   for (const [name, re] of [
     ["settings", /\.fws button:focus-visible,\.fws summary:focus-visible\{outline:2px solid var\(--fws-accent\)/],
     ["workbench", /\.fw button:focus-visible\{outline:2px solid var\(--blue\)/],
-    ["focus guard", /\.fz button:focus-visible,\.fz summary:focus-visible\{outline:2px solid var\(--blue\)/],
   ]) assert.match(SOURCE, re, `${name}: buttons keep a visible keyboard ring`);
+});
+
+test("the settings dialog follows the host theme tokens instead of its own light/dark palette", () => {
+  const start = SOURCE.indexOf("const DIALOG_CSS=`");
+  const css = SOURCE.slice(start, SOURCE.indexOf("`;", start));
+  assert.doesNotMatch(SOURCE, /data-ds-dark-theme/, "the dialog does not watch the host's private theme attribute");
+  assert.doesNotMatch(css, /--fws-(?:card|field|track|thumb|line|line-strong|ink|muted|hover|accent|accent-soft|primary|primary-ink|primary-hover|ok|ok-soft|bad|bad-soft|warn):#/, "every dialog colour alias resolves from a theme token at runtime");
+  const scrim = css.match(/\.fws-scrim\{[\s\S]*?\}/)?.[0] ?? "";
+  for (const token of [
+    "--dsw-alias-bg-layer-1", "--dsw-alias-bg-base", "--dsw-alias-bg-layer-2",
+    "--dsw-alias-border-l1", "--dsw-alias-border-l2", "--dsw-alias-brand-primary",
+    "--dsw-alias-label-primary", "--dsw-alias-label-secondary",
+    "--dsw-alias-state-success-primary", "--dsw-alias-state-error-primary", "--dsw-alias-state-warn-primary",
+  ]) {
+    assert.ok(scrim.includes(`var(${token})`), `dialog maps ${token}, so light and dark both come from DSH`);
+  }
+  assert.match(scrim, /--fws-primary:var\(--dsw-alias-label-primary\);--fws-primary-ink:var\(--dsw-alias-bg-base\)/, "filled actions use the label-on-base pair, which inverts with the theme");
 });

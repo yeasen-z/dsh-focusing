@@ -41,7 +41,7 @@
   function showBootError(error) {
     const root = document.getElementById("root");
     const card = document.createElement("section");
-    card.className = "standalone-error";
+    card.className = "focusing-web-error";
     const title = document.createElement("h1");
     title.textContent = "Focusing 启动失败";
     const detail = document.createElement("pre");

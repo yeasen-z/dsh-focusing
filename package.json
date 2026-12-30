@@ -1,6 +1,6 @@
 {
   "name": "dsh-focusing",
-  "version": "0.2.3",
+  "version": "0.3.0-dev.1",
   "type": "module",
   "repository": {
     "type": "git",
@@ -19,24 +19,23 @@
     "session"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.2 <0.3.0"
+    "dsh": ">=0.3.0-rc.5 <0.4.0"
   },
-  "bin": {
-    "focusing": "./lib/standalone.mjs"
+  "scripts": {
+    "test": "node --test",
+    "check": "node scripts/check-syntax.mjs"
   },
   "exports": {
     ".": "./lib/index.mjs",
     "./client": "./lib/client.js",
     "./history-advisor-policy": "./lib/history-advisor-policy.mjs",
-    "./standalone": "./lib/standalone-server.mjs",
-    "./standalone-app": "./lib/standalone-app.mjs",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "lib/*.mjs",
     "lib/client.js",
-    "scripts/verify-history-advisor-runtime.mjs",
+    "scripts/*.mjs",
     "web/*",
     "cordis.patch.yml",
     "locale/*.json",

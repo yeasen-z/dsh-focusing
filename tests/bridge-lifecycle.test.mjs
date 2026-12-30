@@ -115,3 +115,23 @@ test("bridge.enabled starts automatically and the authenticated DSH route expose
   assert.ok(started.origin);
   await handle.stopBridge();
 });
+
+test("the bridge management route reports client errors as 400 and operation failures as 500", async () => {
+  const { routes } = mount();
+  const route = routes.get("/api/dsh-focusing.bridge");
+  const post = body => route.fetch(new Request("http://dsh.local/api/dsh-focusing.bridge", { method: "POST", body }));
+
+  const malformed = await post("{");
+  assert.equal(malformed.status, 400);
+  assert.equal((await malformed.json()).reason, "bad-request");
+
+  const unknown = await post(JSON.stringify({ action: "explode" }));
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json()).reason, "unknown-action");
+
+  const failed = await post(JSON.stringify({ action: "start", host: "0.0.0.0", port: 0 }));
+  assert.equal(failed.status, 500);
+  const failure = await failed.json();
+  assert.equal(failure.ok, false);
+  assert.equal(failure.reason, "bridge-operation-failed");
+});

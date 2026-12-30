@@ -83,7 +83,7 @@ test("native Ask installs read-only tools before prompting and restores them on 
     sessionController: {
       create: async () => ({ sessionId: agent.id }),
       resolveAgent: async () => ({ agent }),
-      prompt: async request => { assert.equal(agent.definitions.length, 3); prompts.push(request); },
+      prompt: async request => { assert.equal(agent.definitions.length, 4); assert.ok(agent.definitions.some(definition => definition.name === "focus_week_evidence")); prompts.push(request); },
       state: async () => ({ running: false, queue: [], cursor: 0 }),
     },
     sessionQuery: { readSession: async () => ({ events: [] }) },
@@ -103,8 +103,8 @@ test("native Ask installs read-only tools before prompting and restores them on 
   const continued = await post({ id: started.ask.id, question: "Summarize what you found" });
   assert.equal(continued.ok, true, continued.detail);
   assert.equal(continued.ask.sessionId, started.ask.sessionId);
-  assert.equal(agent.definitions.length, 3, "prompt setup does not duplicate resumed registrations");
-  assert.equal(previous.definitions.length, 3);
+  assert.equal(agent.definitions.length, 4, "prompt setup does not duplicate resumed registrations");
+  assert.equal(previous.definitions.length, 4);
   assert.equal(prompts.length, 2);
 });
 

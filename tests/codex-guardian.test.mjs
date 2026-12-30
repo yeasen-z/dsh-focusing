@@ -72,7 +72,7 @@ test('rebuilds old Codex caches and excludes Guardian from roster, activity and 
   assert.equal(roster.length, 1);
   assert.equal(roster[0].title, 'Guardian Review', 'a normal chat keeps its editable title');
   const saved = JSON.parse(await readFile(cacheFile, 'utf8'));
-  assert.equal(saved.version, 2);
+  assert.equal(saved.version, 4);
   assert.deepEqual(saved.entries[guardian].summary, { excluded: true });
   index = createCodexIndex({ home, fold: foldRecord, cacheFile });
   assert.deepEqual(index.refresh().map(row => row.id), ['main']);

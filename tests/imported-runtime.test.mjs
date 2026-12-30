@@ -109,3 +109,35 @@ test("status-only reads avoid indexing and replaced readers drain without cache-
   await draining;
   assert.equal(drained, true);
 });
+
+test("a partially failing index keeps returning healthy sessions instead of clearing the whole source", async () => {
+  const healthy = { id: "ok-1", path: "/tmp/ok-1.jsonl", turns: 2, updatedAt: Date.now(), createdAt: Date.now() };
+  let released = null;
+  const runtime = createImportedSourceRuntime({
+    settingsStore: { view: () => ({ codexEnabled: true, codexPathMode: "auto", codexPath: "" }) },
+    fold: () => ({ turns: [] }),
+    adapters: {
+      codex: {
+        options: view => ({ enabled: view.codexEnabled, mode: view.codexPathMode, path: view.codexPath }),
+        forced: () => "/tmp",
+        resolve: () => ({ ok: true, home: "/tmp" }),
+        createIndex: () => ({
+          settle: async () => {}, refresh: () => [healthy], stale: () => [],
+          errors: () => ["broken file A", "broken file B"], shouldWrite: () => false,
+        }),
+        createRoster: () => ({ rows: () => [] }),
+        createRecords: () => ({ records: () => [] }),
+        load: async () => ({ header: {}, events: [] }),
+      },
+    },
+    logger: () => {},
+  });
+  try {
+    released = runtime.source("codex");
+    const chats = await runtime.chats("codex");
+    assert.equal(chats.length, 1, "healthy sessions remain listed even when other files failed to index");
+    assert.equal(chats[0].id, "ok-1");
+  } finally {
+    void released;
+  }
+});

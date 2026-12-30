@@ -45,8 +45,8 @@ const cells = tree => find(tree, n => /(^| )fw-cal-cell( |$)/.test(String(n.prop
 
 test("the calendar follows the home intro and comes before the recent lists", () => {
   assert.match(SOURCE, /h\(ActivityCalendar,\{t,openSettings,onCodexStatus:setCodexStatus\}\)/);
-  const order = ["wb_heroTitle", "calTitle", "wb_recentChats"].map(k => SOURCE.indexOf(`t('${k}')`, SOURCE.indexOf("function renderHome")));
-  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], "home intro, then activity, then what was done lately");
+  const order = ["wb_heroTitle", "wb_homeResume", "calTitle"].map(k => SOURCE.indexOf(`t('${k}')`, SOURCE.indexOf("function renderHome")));
+  assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], "home intro, then resume strip, then activity calendar");
 });
 
 test("the year fits the card: no horizontal bar, and columns are sized to the width", () => {

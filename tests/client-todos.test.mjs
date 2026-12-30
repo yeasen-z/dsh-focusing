@@ -65,10 +65,16 @@ test('editing a completed task keeps the completed section expanded until cancel
  assert.equal(field(tree,'Title').props.value,'Ship');assert.equal(find(tree,n=>n.type==='form').length,1);button(tree,'Cancel').props.onClick();tree=app.render();assert.equal(button(tree,'Completed (1)').props.disabled,false);app.dispose();
 });
 
-test('each quadrant creates a task from its own input on Enter and keeps the text when saving fails',async()=>{
+test('one unified quick-add bar creates into the chosen quadrant and keeps text when saving fails',async()=>{
  let fail=true;const app=mount(c=>c.body?(fail?response([],500):response([task({id:'new',title:'Call vendor',quadrant:'delegate'})])):response([]));app.render();await tick();
- const quick=()=>find(app.render(),n=>n.type==='input'&&n.props['aria-label']==='Quick add · Delegate when possible')[0];
- assert.deepEqual(find(app.render(),n=>n.props.className==='fw-todo-axis-x')[0].children.map(text),['Urgent','Not urgent']);
+ const quick=()=>find(app.render(),n=>n.type==='input'&&n.props['aria-label']==='Quick add task title')[0];
+ assert.equal(find(app.render(),n=>n.type==='input'&&n.props.className==='fw-todo-quick-input').length,1,'one shared input replaces four per-quadrant inputs');
+ assert.equal(find(app.render(),n=>n.props.className==='fw-todo-axis-x').length,0,'redundant outer axis labels are gone');
+ // Switch target quadrant to Delegate via segmented pills.
+ const picks=find(app.render(),n=>n.props.className==='fw-todo-quadpick');
+ assert.equal(picks[2].props['aria-pressed'],'false');
+ picks[2].props.onClick();
+ assert.equal(find(app.render(),n=>n.props.className==='fw-todo-quadpick')[2].props['aria-pressed'],'true');
  quick().props.onChange({target:{value:'  Call vendor  '}});
  await quick().props.onKeyDown({key:'Enter',preventDefault(){},nativeEvent:{}});await tick();
  assert.deepEqual(app.calls.at(-1).body,{action:'create',task:{title:'Call vendor',notes:'',project:'',quadrant:'delegate',status:'todo',dueDate:''}});
@@ -76,6 +82,13 @@ test('each quadrant creates a task from its own input on Enter and keeps the tex
  fail=false;await quick().props.onKeyDown({key:'Enter',preventDefault(){},nativeEvent:{}});await tick();
  assert.equal(quick().props.value,'');assert.match(text(find(app.render(),n=>n.props['aria-label']==='Delegate when possible')[0]),/Call vendor/);
  const before=app.calls.length;quick().props.onKeyDown({key:'Enter',preventDefault(){},nativeEvent:{isComposing:true}});assert.equal(app.calls.length,before);app.dispose();
+});
+
+test('a quadrant header + button opens the full form pre-set to that quadrant',async()=>{
+ const app=mount(()=>response([]));app.render();await tick();
+ const addBtn=find(app.render(),n=>n.type==='button'&&n.props['aria-label']==='Quick add · Plan ahead')[0];
+ addBtn.props.onClick();
+ assert.equal(field(app.render(),'Quadrant').props.value,'plan');app.dispose();
 });
 
 test('inline create edits all fields, sends only task fields, and moves task by quadrant',async()=>{
@@ -95,7 +108,7 @@ test('edit and delete use revisions; deleting requires a separate confirmation a
  assert.equal(app.calls.at(-1).body.action,'update');assert.equal(app.calls.at(-1).body.id,'one');assert.equal(app.calls.at(-1).body.revision,7);
  button(app.render(),'Delete').props.onClick();assert.equal(app.calls.length,2);
  button(app.render(),'Cancel').props.onClick();assert.equal(app.calls.length,2);
- button(app.render(),'Delete').props.onClick();const confirm=find(app.render(),n=>n.props.role==='group')[0];
+ button(app.render(),'Delete').props.onClick();const confirm=find(app.render(),n=>n.props.role==='group'&&String(n.props['aria-label']||'').includes('cannot be undone'))[0];
  assert.match(confirm.props['aria-label'],/cannot be undone/);await button(confirm,'Delete').props.onClick();await tick();
  assert.deepEqual(app.calls.at(-1).body,{action:'delete',id:'one',revision:7});assert.doesNotMatch(text(app.render()),/Ship/);app.dispose();
 });

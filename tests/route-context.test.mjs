@@ -96,9 +96,6 @@ function harness({ llm, omitLlm = false, calls = { n: 0 } } = {}) {
   }
   return {
     calls,
-    analyze: async (id) => (await routes.get("/api/dsh-focusing.analyze").fetch(
-      new Request("http://x/api/dsh-focusing.analyze", { method: "POST", body: JSON.stringify({ session: id }) }),
-    )).json(),
     models: async () => (await routes.get("/api/dsh-focusing.models")
       .fetch(new Request("http://x/api/dsh-focusing.models"))).json(),
     state: async (id) => (await routes.get("/api/dsh-focusing.state")
@@ -109,8 +106,6 @@ function harness({ llm, omitLlm = false, calls = { n: 0 } } = {}) {
       .fetch(new Request("http://x/api/dsh-focusing.settings"))).json(),
     saveSettings: async (settings, test) => (await routes.get("/api/dsh-focusing.settings")
       .fetch(new Request("http://x/api/dsh-focusing.settings", { method: "POST", body: JSON.stringify({ settings, test }) }))).json(),
-    preview: async (id) => (await routes.get("/api/dsh-focusing.preview")
-      .fetch(new Request(`http://x/api/dsh-focusing.preview?session=${id}`))).json(),
     routes,
   };
 }
@@ -134,52 +129,11 @@ test("settings round-trip through the child context with the key redacted", asyn
   assert.equal(again.settings.apiKey, undefined);
 });
 
-test("a saved model is the one that answers the review", async () => {
-  const seen = [];
-  const h = harness({
-    llm: {
-      stream(options) {
-        seen.push(`${options.provider}/${options.model}`);
-        return chunks([
-          { type: "text-delta", text: "VERDICT: STUCK\nEVIDENCE: stuck" },
-          { type: "finish", reason: { kind: "stop" } },
-        ]);
-      },
-    },
-  });
-  await h.saveSettings({ provider: "custom", model: "reviewer-v1" });
-  const result = await h.analyze("s1");
-  assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual(seen, ["custom/reviewer-v1"], "the configured model must be used, not the default");
-  assert.equal(result.review.stuck, true);
-});
-
-test("a saved persona is what the model is told", async () => {
-  const systems = [];
-  const h = harness({
-    llm: {
-      stream(options) {
-        systems.push(options.system);
-        return chunks([{ type: "text-delta", text: "VERDICT: NORMAL" }, { type: "finish", reason: { kind: "stop" } }]);
-      },
-    },
-  });
-  await h.saveSettings({ persona: "You are a strict architecture reviewer." });
-  await h.analyze("s1");
-  assert.match(systems[0], /strict architecture reviewer/);
-  assert.match(systems[0], /VERDICT: NORMAL or STUCK/, "the answer contract must survive a custom persona");
-});
-
-test("preview shows the exact payload, including hidden sections being gone", async () => {
-  const h = harness();
-  const shown = await h.preview("s1");
-  assert.equal(shown.ok, true);
-  assert.match(shown.system, /VERDICT: NORMAL or STUCK/);
-  assert.match(shown.user, /do the task/);
-
-  await h.saveSettings({ includeGoal: false });
-  const narrowed = await h.preview("s1");
-  assert.doesNotMatch(narrowed.user, /do the task/);
+test("the retired analysis and preview routes are no longer served", () => {
+  const { routes } = harness();
+  assert.equal(routes.has("/api/dsh-focusing.analyze"), false, "manual analysis went with the focus guard");
+  assert.equal(routes.has("/api/dsh-focusing.preview"), false, "the prompt preview went with it");
+  assert.ok(routes.has("/api/dsh-focusing.state"), "the roster route the workbench still uses is served");
 });
 
 test("a connection test sends no session content", async () => {
@@ -217,22 +171,6 @@ test("state route works when the outer context exposes nothing", async () => {
   const selected = await state("s1");
   assert.equal(selected.session, "s1");
   assert.equal(selected.title, "A real chat");
-});
-
-test("analyze route reaches the model through the child context", async () => {
-  const h = harness();
-  const result = await h.analyze("s1");
-  assert.equal(result.ok, true, `analysis failed: ${JSON.stringify(result)}`);
-  assert.equal(result.review.stuck, false);
-  assert.equal(h.calls.n, 1, "exactly one model call");
-});
-
-test("analyze reports a missing model service instead of silently doing nothing", async () => {
-  const h = harness({ omitLlm: true });
-  const result = await h.analyze("s1");
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, "no-llm");
-  assert.ok(result.detail, "the person must be told what is missing");
 });
 
 test("export route reads the log through the child context", async () => {

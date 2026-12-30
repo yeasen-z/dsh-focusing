@@ -26,6 +26,8 @@ function load({ storage } = {}) {
     effect: fn => fn(), get: () => undefined,
     slots: { inject: (_name, fn) => fn(), register: (options, component) => { if (options.name === "focusing.panel.body") { Workbench = component; injected = options.inject?.(); } return () => {}; } },
   });
+  // These tests cover the legacy Ask conversation scope, hidden by default.
+  Workbench.interfaceFeatures.accept({ focusingAskHidden: false });
   const render = preset => { states = preset ? [...preset] : []; index = 0; return Workbench({ ...injected, t: key => dict[key] ?? key, subscribeLocale: () => () => {}, openSession() {} }); };
   const rerender = () => { index = 0; return Workbench({ ...injected, t: key => dict[key] ?? key, subscribeLocale: () => () => {}, openSession() {} }); };
   return { render, rerender, dict, store: Workbench.askStore, state: () => states, view: () => states[1], Workbench };
@@ -48,7 +50,10 @@ test("canonical tags cover source/project/workspace and append repeated tag para
 test("clicking a record tag toggles the AND filter and its removable scope chip", () => {
   const env = load();
   const rec = record({ tags: ["source:dsh", "project:app", "workspace:/w/app"] });
-  const tree = env.render(recordsState(recordsOf(rec)));
+  const detail = { ...rec, requests: [], lastReply: "改好了", files: [], todos: [] };
+  // Tags live in the expanded record detail so the list rows stay compact;
+  // hovering a chip still shows the canonical id and clicking filters by it.
+  const tree = env.render(recordsState(recordsOf(rec), { 18: rec.id, 19: detail }));
   const workspace = find(tree, n => n.type === "button" && n.props?.title === "workspace:/w/app")[0];
   assert.ok(workspace, "the canonical workspace tag is rendered on the record");
   workspace.props.onClick({ stopPropagation() {} });

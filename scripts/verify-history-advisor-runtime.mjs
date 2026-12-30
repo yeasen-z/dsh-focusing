@@ -16,7 +16,7 @@ const load = name => import(pathToFileURL(requireRuntime.resolve(name)).href);
 const { Context, Service } = await load('@deepseek-ai/cordis');
 const { createScope, scopeTarget } = await load('@deepseek-ai/dsh-scope');
 const { default: Tools } = await load('@deepseek-ai/dsh-tools');
-const native = await load('@deepseek-ai/dsh-tool-executor-native');
+const native = await load('@deepseek-ai/dsh-tool-registry-native');
 
 // Prompt rendering is outside this test; the tool registry, scope routing,
 // execution pipeline, native executor and policy module are the real modules.
@@ -112,9 +112,17 @@ try {
         assert.equal((await run('bash', {})).isError, true);
         assert.equal((await run(names[0], { snapshotId: 'other' })).isError, true);
         await preset.dispose();
-        for (const name of names) assert.equal(child.ctx.tools.get(name, agent), undefined);
+        for (const name of names) {
+          try {
+            assert.equal(child.ctx.tools.get(name, agent), undefined);
+          } catch (error) {
+            // dsh-tools 0.4 tears down the registry root on disposal and
+            // reports TOOL_REGISTRY_UNAVAILABLE instead of returning undefined.
+            assert.equal(error?.code, 'TOOL_REGISTRY_UNAVAILABLE');
+          }
+        }
         // No fallback executor after the scoped executor is removed.
-        await assert.rejects(run(names[0], {}), /executor/i);
+        await assert.rejects(run(names[0], {}), /executor|registry is unavailable/i);
         verified = true;
       } finally {
         await unbound.dispose();

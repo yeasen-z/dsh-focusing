@@ -15,6 +15,9 @@ function harness(digest,{locale='zh',post}={}){
     useState:init=>{const i=si++;if(!(i in states))states[i]=typeof init==='function'?init():init;return [states[i],v=>states[i]=typeof v==='function'?v(states[i]):v];},
     useRef:v=>refs[ri++]??={current:v},useEffect:(fn,deps)=>{const i=ei++,old=effects[i];if(!old||!deps||deps.some((v,j)=>v!==old.deps?.[j]))pending.push(()=>{old?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};
   module.factory(()=>React).apply({locale:{bind:()=>k=>dict[k]??k,register:(_n,l,t)=>{if(l===locale)Object.assign(dict,t);return()=>{};},subscribe:()=>()=>{}},effect:f=>f(),get:()=>undefined,slots:{inject:(_n,f)=>f(),register:(o,c)=>{if(o.name==='focusing.panel.body'){Workbench=c;props=o.inject?.();}return()=>{};}}});
+  // These tests cover the legacy report pipeline, which is opt-in since the
+  // migration made old reports read-only by default.
+  Workbench.interfaceFeatures.accept({legacyReportsEnabled:true});
   const render=(runEffects=false)=>{si=ri=ei=0;pending.length=0;const tree=Workbench({...props,t:k=>dict[k]??k,subscribeLocale:()=>()=>{},openSession:()=>{}});if(runEffects)pending.splice(0).forEach(f=>f());return tree;};
   return {render,requests,dict,state:()=>states,close:()=>effects.forEach(e=>{if(typeof e?.cleanup==='function')e.cleanup();})};
 }

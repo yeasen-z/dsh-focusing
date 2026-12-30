@@ -58,7 +58,7 @@ function mount() {
   const request = async path => routes.get(path.split("?")[0]).fetch(new Request(`http://host${path}`));
   const call = async (path, body) => (await routes.get(path.split("?")[0]).fetch(new Request(`http://host${path}`, body ? { method: "POST", body: JSON.stringify(body) } : {}))).json();
   const state = async id => call(`/api/dsh-focusing.state${id ? `?session=${encodeURIComponent(id)}` : ""}`);
-  return { call, request, state, handle, save: settings => call("/api/dsh-focusing.settings", { settings }) };
+  return { call, request, state, handle, routes, save: settings => call("/api/dsh-focusing.settings", { settings }) };
 }
 
 test("Claude import is independently opt-in and its status never leaks roster rows", async () => {
@@ -86,9 +86,9 @@ test("Claude import is independently opt-in and its status never leaks roster ro
   await handle.importedIdle();
 });
 
-test("a Claude chat can be opened and manually analyzed, then becomes unavailable when disabled", async () => {
+test("a Claude chat can be opened read-only and becomes unavailable when disabled", async () => {
   process.env.DSH_FOCUSING_CLAUDE_HOME = homeWithChat();
-  const { call, save, state, handle } = mount();
+  const { save, state, handle, routes } = mount();
   await save({
     claudeEnabled: true,
     source: "external", endpoint: "https://example.test/v1", externalModel: "m", apiKey: "k",
@@ -99,38 +99,19 @@ test("a Claude chat can be opened and manually analyzed, then becomes unavailabl
   assert.equal(selected.title, "Claude review fixture");
   assert.equal(selected.goal, "investigate the Claude failure");
   assert.equal(selected.totalToolCalls, 1);
+  assert.equal(selected.review, undefined, "the retired focus-guard review is gone");
 
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: "VERDICT: STUCK\nEVIDENCE: the test failed" } }] }) });
-  let reviewed;
-  try { reviewed = await call("/api/dsh-focusing.analyze", { session: "claude:claude-1" }); }
-  finally { globalThis.fetch = realFetch; }
-  assert.equal(reviewed.ok, true, JSON.stringify(reviewed));
-  assert.equal(reviewed.review.stuck, true);
-  assert.equal(reviewed.review.goal, "investigate the Claude failure");
-  assert.equal(reviewed.review.calls, 1);
-  assert.equal(reviewed.reviewTrail, null);
-  const afterReview = await state();
-  const marked = afterReview.sessions.find(s => s.id === "claude:claude-1");
-  assert.equal(marked.reviewed, true, "the imported roster receives the saved review marker");
-  assert.equal(marked.reviewCount, 1);
+  assert.equal(routes.has("/api/dsh-focusing.analyze"), false, "manual analysis is retired");
 
   await save({ claudeEnabled: false });
   assert.equal((await state()).sessions.some(s => s.source === "claude"), false);
-  const disabled = await call("/api/dsh-focusing.analyze", { session: "claude:claude-1" });
-  assert.equal(disabled.ok, false);
-  assert.equal(disabled.reason, "no-session");
   await handle.importedIdle();
 });
 
-test("Claude preview and Markdown/JSON exports use the imported event stream", async () => {
+test("Claude Markdown/JSON exports use the imported event stream", async () => {
   process.env.DSH_FOCUSING_CLAUDE_HOME = homeWithChat();
-  const { call, request, save, handle } = mount();
+  const { request, save, handle } = mount();
   await save({ claudeEnabled: true });
-  const preview = await call("/api/dsh-focusing.preview?session=claude%3Aclaude-1");
-  assert.equal(preview.ok, true, JSON.stringify(preview));
-  assert.match(preview.user, /investigate the Claude failure/);
-  assert.match(preview.user, /npm test/);
 
   const markdown = await request("/api/dsh-focusing.export?session=claude%3Aclaude-1&format=md");
   assert.equal(markdown.status, 200);
@@ -174,10 +155,8 @@ test("an earlier subagent sharing the parent id cannot replace its roster or sel
   const selected = await state("claude:claude-1");
   assert.equal(selected.goal, "investigate the Claude failure");
   assert.equal(selected.totalToolCalls, 1);
-  const preview = await call("/api/dsh-focusing.preview?session=claude%3Aclaude-1");
-  assert.equal(preview.ok, true);
-  assert.match(preview.user, /investigate the Claude failure/);
-  assert.doesNotMatch(preview.user, /private agent task/);
+  assert.equal(selected.activity.some(row => typeof row.text === "string" && row.text.includes("private agent task")), false,
+    "a sidechain agent sharing the parent id never leaks into the selected context");
   await handle.importedIdle();
 });
 

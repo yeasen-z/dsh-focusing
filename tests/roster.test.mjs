@@ -93,7 +93,6 @@ function harness({ controller = true, streamText = "VERDICT: NORMAL\nEVIDENCE: f
   return {
     reads, prompts, routes,
     state: id => call(`/api/dsh-focusing.state${id ? `?session=${id}` : ""}`),
-    analyze: id => call("/api/dsh-focusing.analyze", { method: "POST", body: JSON.stringify({ session: id }) }),
   };
 }
 
@@ -108,12 +107,11 @@ test("the roster lists stored sessions, excludes children and blanks, and live r
   assert.equal(old.loaded, false);
   assert.equal(old.title, "Old chat");
   assert.equal(old.project, "proj");
-  assert.equal(old.reviewed, false);
-  assert.equal(old.reviewCount, 0);
+  assert.equal(old.reviewed, undefined, "the retired review fields are gone from the roster");
   assert.deepEqual(h.reads, [], "listing must not read any session log");
 });
 
-test("an unloaded session can be opened, analyzed, and is then flagged as reviewed", async () => {
+test("an unloaded session opens read-only with its folded activity", async () => {
   const h = harness();
   const detail = await h.state("old1");
   assert.equal(detail.live, false);
@@ -122,26 +120,15 @@ test("an unloaded session can be opened, analyzed, and is then flagged as review
   assert.equal(detail.activity.filter(x => x.kind !== "message").length, 1, "one tool row");
   assert.equal(detail.activity.find(x => x.kind !== "message").status, "success");
   assert.equal(detail.activity.some(x => x.kind === "message" && x.role === "user"), true, "the user message is also a row");
-
-  const result = await h.analyze("old1");
-  assert.equal(result.ok, true, JSON.stringify(result));
-  assert.equal(result.review.seq, 5, "readSeq is max seq + 1, like a live session's seq");
-  assert.match(h.prompts[0], /npm test/);
-  assert.deepEqual(result.reviewTrail && result.reviewTrail.moved, false);
-
-  const roster = await h.state();
-  const old = roster.sessions.find(s => s.id === "old1");
-  assert.equal(old.reviewed, true);
-  assert.equal(old.reviewCount, 1);
-  assert.ok(old.reviewedAt > 0);
-  assert.equal(old.title, "Old chat");
+  assert.equal(detail.review, undefined, "the retired focus-guard review is no longer returned");
+  assert.equal(detail.analyzing, undefined, "there is no analysis run any more");
+  assert.equal(h.prompts.length, 0, "reading a session never calls a model");
 });
 
 test("an unknown unloaded session is refused without a model call", async () => {
   const h = harness();
-  const result = await h.analyze("ghost");
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, "no-session");
+  const body = await h.state("ghost");
+  assert.equal(body.reason, "no-agent");
   assert.equal(h.prompts.length, 0);
 });
 
@@ -156,7 +143,7 @@ test("without the session controller the persistence list is used and titles fal
   assert.ok(!body.sessions.some(s => s.id === "kid"));
 });
 
-test("the cap keeps every reviewed session even beyond the limit", () => {
+test("the cap keeps a stored session list bounded to the limit", () => {
   const rows = Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, updatedAt: 100 - i, child: false }));
   rows.push({ id: "kid", updatedAt: 1000, child: true });
   const kept = pickStoredRows(rows, { liveIds: new Set(["s0"]), reviewedIds: new Set(["s9"]), limit: 3 });

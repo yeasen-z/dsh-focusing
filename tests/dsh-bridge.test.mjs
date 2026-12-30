@@ -133,7 +133,7 @@ test("route table only matches DSH APIs and forwards the original Request", asyn
   assert.equal(app.routes.get("/api/v1/health"), undefined);
   assert.equal(app.routes.get("/api/dsh-focusing.bridge"), undefined, "the management route must not stop the server through its own request");
   const route = app.routes.get("/api/dsh-focusing.ask");
-  const response = await route.fetch(new Request("http://standalone.local/api/dsh-focusing.ask", { method: "POST", body: "{}" }));
+  const response = await route.fetch(new Request("http://bridge.local/api/dsh-focusing.ask", { method: "POST", body: "{}" }));
   assert.equal(response.ok, true);
   assert.equal(calls.at(-1).path, "/api/dsh-focusing.ask");
   assert.equal(calls.at(-1).peer.id, "owner-peer");

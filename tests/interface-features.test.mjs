@@ -30,8 +30,8 @@ function harness() {
 }
 function nodes(node,predicate,out=[]) { if(Array.isArray(node))node.forEach(n=>nodes(n,predicate,out));else if(node&&typeof node==='object'){if(predicate(node))out.push(node);nodes(node.children||[],predicate,out);}return out; }
 
-test('interface settings default off, persist independently, and sanitize size',()=>{
-  assert.deepEqual(normalizeInterfacePreferences(),{sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:false});
+test('interface settings keep the native workspace sidebar by default and sanitize size',()=>{
+  assert.deepEqual(normalizeInterfacePreferences(),{sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:true,workspaceSidebarEnabled:false,legacyReportsEnabled:false,nativeHistoryToolsEnabled:true,focusingAskHidden:true});
   const saved=normalizeSettings({sidebarFontEnabled:true,sidebarFontSize:18,recentTabsEnabled:true});
   assert.equal(saved.sidebarFontSize,18);assert.equal(saved.recentTabsEnabled,true);
   const disabled=normalizeSettings({...saved,sidebarFontEnabled:false});
@@ -42,13 +42,13 @@ test('interface settings default off, persist independently, and sanitize size',
 test('saved checkbox values mount only their own feature and unload removes both',()=>{
   const env=harness(), f=env.Workbench.interfaceFeatures;
   assert.equal(env.mountedById.has('focusing-sidebar-font'),false);
-  assert.equal(env.mounted.has('conversation.header.leading'),false);
+  assert.equal(env.mounted.has('conversation.header.leading'),true);
   f.accept({sidebarFontEnabled:true,sidebarFontSize:18});
-  assert.equal(env.mountedById.has('focusing-sidebar-font'),true);assert.equal(env.mounted.has('conversation.header.leading'),false);
+  assert.equal(env.mountedById.has('focusing-sidebar-font'),true);assert.equal(env.mounted.has('conversation.header.leading'),true);
   assert.match(env.mountedById.get('focusing-sidebar-font').component().children.join(''),/font-size: 18px/);
   f.accept({recentTabsEnabled:true});
   assert.equal(env.mountedById.has('focusing-sidebar-font'),false);assert.equal(env.mounted.has('conversation.header.leading'),true);
-  f.accept({});assert.equal(env.mounted.has('conversation.header.leading'),false);
+  f.accept({});assert.equal(env.mounted.has('conversation.header.leading'),true);
   f.accept({recentTabsEnabled:true,sidebarFontEnabled:true});env.dispose();
   assert.equal(env.mountedById.has('focusing-sidebar-font'),false);assert.equal(env.mounted.has('conversation.header.leading'),false);
 });
@@ -65,6 +65,8 @@ test('native chrome launcher toggles between the current session and Focusing',(
   const css=nodes(tree,n=>n.type==='style')[0].children.join('');
   assert.match(css,/left:var\(--dsh-frame-leading-clearance,84px\)/);
   assert.match(css,/div:has\(> \[data-shell-leading\]\) \.focusing-window-launcher\{display:flex\}/);
+  assert.match(source,/\.focusing-recent-bar\[data-floating\]\{[^}]*pointer-events:none/,'floating tabs let fullscreen controls receive clicks outside the tabs');
+  assert.match(source,/\.focusing-recent-bar\[data-floating\] \.focusing-recent-track\{[^}]*pointer-events:auto/,'session tabs remain clickable inside the floating bar');
   env.dispose();assert.equal(env.mountedById.has('focusing-window-launcher'),false);
 });
 test('browser adapter stays identical to backend normalization and scoped CSS',()=>{
@@ -89,10 +91,10 @@ test('sidebar navigation creates editor tabs immediately, without seeding histor
     list={phase:'ready',byId};tree=render();
   }
   const buttons=nodes(tree,n=>n.props.className==='focusing-recent-open');
-  assert.equal(buttons.length,16,'opening more than twelve sessions keeps earlier tabs');
-  assert.equal(buttons[0].props.title,'Alpha');assert.equal(buttons.at(-1).props['aria-current'],'page');
-  buttons[0].props.onClick();assert.deepEqual(env.opened,['a']);
-  assert.equal(JSON.parse(env.storage.get('dsh-focusing.open-session-tabs.v2')).length,16);
+  assert.equal(buttons.length,1,'temporary navigation keeps one session slot');
+  assert.equal(buttons[0].props.title,'Session 14');assert.equal(buttons[0].props['aria-current'],'page');
+  buttons[0].props.onClick();assert.deepEqual(env.opened,['s14']);
+  assert.ok(env.storage.get('dsh-focusing.open-session-tabs.v2') === undefined || env.storage.get('dsh-focusing.open-session-tabs.v2') === '[]','temporary labels do not seed the persistent tab list');
 });
 
 test('topbar positioning does not depend on native conversation view tabs',()=>{
@@ -104,6 +106,34 @@ test('topbar positioning does not depend on native conversation view tabs',()=>{
   assert.match(css,/header:has\(\[data-conversation-header-leading\] \.focusing-recent-seat\)\{padding-top:5px\}/);
   assert.equal(tree.props.className,'focusing-recent-seat','the header keeps a seat for the row');
   assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-bar').length,1,'without a portal the bar stays inline');
+  env.dispose();
+});
+test('session labels are temporary on first open, pin on double click or new activity, and close individually',()=>{
+  const env=harness();env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
+  const entry=env.mounted.get('conversation.header.leading');
+  let list={phase:'ready',byId:{a:{title:'Alpha',running:false,retainedBy:{mainView:1}}}};
+  const props={...entry.options.inject(),useSessions:f=>f(list)};
+  const render=()=>env.render(entry.component,props);
+  let tree=render();
+  let bar=nodes(tree,n=>n.props.className==='focusing-recent-bar')[0];
+  assert.equal(tree.props.className,'focusing-recent-seat');
+  tree=render();
+  let tab=nodes(tree,n=>n.props.className==='focusing-recent-tab')[0];
+  assert.equal(tab.props['data-temporary'],'true');
+  tab.props.onDoubleClick();
+  tree=render();tab=nodes(tree,n=>n.props.className==='focusing-recent-tab')[0];
+  assert.equal(tab.props['data-temporary'],'false');
+  list={phase:'ready',byId:{a:{title:'Alpha',running:false},b:{title:'Beta',running:false,retainedBy:{mainView:1}}}};
+  tree=render();tree=render();
+  const tabs=nodes(tree,n=>n.props.className==='focusing-recent-tab');
+  assert.equal(tabs.filter(n=>n.props['data-temporary']==='false').length,1,'the earlier tab stays pinned');
+  assert.equal(tabs.filter(n=>n.props['data-temporary']==='true').length,1,'the new session replaces the old temporary slot');
+  list={phase:'ready',byId:{a:{title:'Alpha',running:false},b:{title:'Beta',running:true,retainedBy:{mainView:1}}}};
+  tree=render();tree=render();
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-tab'&&n.props['data-temporary']==='false').length,2,'new activity pins the current session');
+  assert.doesNotMatch(source,/setTimeout\([^\n]*temporary/,'temporary labels remain until replaced or pinned');
+  nodes(tree,n=>n.props.className==='focusing-recent-close')[0].props.onClick();
+  tree=render();assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-open').length,1);
   env.dispose();
 });
 test('the tab bar floats over the frame so the session right panel does not narrow it',()=>{
@@ -133,11 +163,11 @@ test('interface settings use independent checkboxes and show the size only when 
   const props={t:k=>env.dictionary[k]||k,subscribeLocale:()=>()=>{},open:false};
   let tree=env.render(env.Workbench.SettingsDialog,props);
   let checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');
-  assert.equal(checks.length,2);assert.equal(checks[0].props.checked,false);assert.equal(checks[1].props.checked,false);
+  assert.equal(checks.length,6);assert.equal(checks[0].props.checked,false);assert.equal(checks[1].props.checked,false);assert.equal(checks[2].props.checked,false);assert.equal(checks[3].props.checked,false);assert.equal(checks[4].props.checked,false);assert.equal(checks[5].props.checked,false);
   assert.equal(nodes(tree,n=>n.props.type==='range').length,0);
   checks[0].props.onChange({target:{checked:true}});tree=env.render(env.Workbench.SettingsDialog,props);
   assert.equal(nodes(tree,n=>n.props.type==='range').length,1);
-  checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');assert.equal(checks[1].props.checked,false);
+  checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');assert.equal(checks[1].props.checked,false);assert.equal(checks[2].props.checked,false);assert.equal(checks[3].props.checked,false);assert.equal(checks[4].props.checked,false);assert.equal(checks[5].props.checked,false);
 });
 
 test('subagents and archived sessions are excluded from restored and current tabs without seeding history',()=>{
@@ -222,26 +252,28 @@ test('an oversized active title starts at its beginning and manual scrolling sta
   env.dispose();
 });
 
-test('running labels and unread completion dots follow actual session activity and viewing',()=>{
+test('status dots follow actual session activity and viewing',()=>{
   const env=harness();env.storage.set('dsh-focusing.open-session-tabs.v2',JSON.stringify(['a','b']));
   env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
   const entry=env.mounted.get('conversation.header.leading');
   let list={phase:'ready',byId:{a:{title:'Alpha',running:true,retainedBy:{mainView:1}},b:{title:'Beta',running:true}}};
   const props={...entry.options.inject(),useSessions:f=>f(list)};
   const render=()=>{env.render(entry.component,props);return env.render(entry.component,props);};
-  let tree=render();assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-running').length,2);
-  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-unread').length,0);
+   let tree=render();assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='running').length,2);
+   const firstTab=nodes(tree,n=>n.props.className==='focusing-recent-tab')[0];
+   assert.deepEqual(firstTab.children.map(child=>child.props?.className),['focusing-recent-open','focusing-recent-status','focusing-recent-close'],'status dot stays between the title and close button');
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='unread').length,0);
   list={phase:'ready',byId:{a:{title:'Alpha',running:false,retainedBy:{mainView:1}},b:{title:'Beta',running:false}}};
-  tree=render();const dots=nodes(tree,n=>n.props.className==='focusing-recent-unread');
+  tree=render();const dots=nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='unread');
   assert.equal(dots.length,1,'only the offscreen completion is unread');assert.equal(dots[0].props.title,'运行完成，尚未查看');
   assert.deepEqual(JSON.parse(env.storage.get('dsh-focusing.session-tab-activity.v1')),{a:{running:false,unread:false},b:{running:false,unread:true}});
   list={phase:'ready',byId:{a:{title:'Alpha',running:false},b:{title:'Beta',running:false,retainedBy:{mainView:1}}}};
-  tree=render();assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-unread').length,0,'viewing clears the dot');
+  tree=render();assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='unread').length,0,'viewing clears the dot');
   assert.equal(JSON.parse(env.storage.get('dsh-focusing.session-tab-activity.v1')).b.unread,false);
   env.dispose();
 });
 
-test('pending human approval takes precedence over the running label',()=>{
+test('pending human approval takes precedence over the running dot',()=>{
   const env=harness();env.storage.set('dsh-focusing.open-session-tabs.v2',JSON.stringify(['a','b']));
   env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
   const entry=env.mounted.get('conversation.header.leading');
@@ -249,12 +281,12 @@ test('pending human approval takes precedence over the running label',()=>{
   let statuses=new Map([['b',{running:true,pendingInteraction:{kind:'approval',key:'approval:1',sessionId:'b'},completionUnread:false}]]);
   const props={...entry.options.inject(),useSessions:f=>f(list),useSessionStatus:f=>f(statuses)};
   const render=()=>{env.render(entry.component,props);return env.render(entry.component,props);};
-  let tree=render();let badges=nodes(tree,n=>n.props.className==='focusing-recent-running focusing-recent-approval');
-  assert.equal(badges.length,1);assert.equal(badges[0].children[0],'待批准');
-  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-running').length,1);
+  let tree=render();let badges=nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='approval');
+  assert.equal(badges.length,1);assert.equal(badges[0].props['aria-label'],'待批准');
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='running').length,1);
   statuses=new Map();tree=render();
-  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-running focusing-recent-approval').length,0);
-  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-running').length,2);
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='approval').length,0);
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='running').length,2);
   env.dispose();
 });
 
@@ -266,10 +298,10 @@ test('a completion observed on reload remains unread until its tab is opened',()
   let list={phase:'ready',byId:{a:{displayTitle:'Full fallback title',running:false}}};
   const props={...entry.options.inject(),useSessions:f=>f(list)};
   env.render(entry.component,props);let tree=env.render(entry.component,props);
-  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-unread').length,1);
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='unread').length,1);
   assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-open')[0].children[0],'Full fallback title');
   list={phase:'ready',byId:{a:{title:'Full fallback title',running:false,retainedBy:{mainView:1}}}};
   env.render(entry.component,props);tree=env.render(entry.component,props);
-  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-unread').length,0);
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-status'&&n.props['data-state']==='unread').length,0);
   env.dispose();
 });

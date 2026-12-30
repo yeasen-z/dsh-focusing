@@ -24,7 +24,6 @@ Focusing 是 DeepSeek Harness（DSH）的上下文工作台，把 DSH 会话和�
 | 生成周报、日报，保存自己的报告模板 | **整理与报告** |
 | 按重要与紧急程度安排个人任务、跟踪进度 | **四象限待办** |
 | 对照几个会话的经验，讨论后生成交接简报 | **协作室** |
-| 检查一个会话是否原地打转、查看分析记录 | **专注纠偏** |
 
 ## 首页：先看全局，再进入具体工作
 
@@ -98,7 +97,7 @@ Focusing 是 DeepSeek Harness（DSH）的上下文工作台，把 DSH 会话和�
 
 协作室是插件保存的独立讨论记录。参与者由“快照 + 模型”组成，发言不唤醒原 Agent，也不执行工具或修改原会话。当前选取入口仅支持 DSH 会话。
 
-## 上下文记录与专注纠偏
+## 上下文记录
 
 ### 上下文记录：按工作区回到材料，接着继续
 
@@ -134,15 +133,11 @@ Focusing 是 DeepSeek Harness（DSH）的上下文工作台，把 DSH 会话和�
 
 列表由持久索引驱动：每个会话只整理一次，文件没变就直接复用，重启后不再重扫全部记录；范围统计仍只计算所选时间跨度内的轮次。需要核对更长的消息或工具输出时，历史问答可以读取原始事件。
 
-### 专注纠偏：观察重复尝试，按需分析
+### 关于「专注纠偏」
 
-<!-- 截图预留：专注纠偏结果与分析历史，docs/images/focus-review.webp。 -->
+旧版的「专注纠偏」（重复调用检测、软提示、调用拦截、子代理诊断与单会话分析历史）已在 0.3 中下线。重复工具调用的提醒由 DSH 自带的 `dsh-repeat-tool-reminder` 负责，插件不再注入纠偏消息、不拦截工具调用，也不保存分析记录。
 
-专注纠偏提供单会话活动观察、手动模型分析和分析历史。确定性检测器关注重复错误、重复调用和缺少进展；步数预算只作为辅助信号，不单独触发干预。
-
-自动干预有软提示、重复调用拦截和子代理诊断三种，默认关闭，可在插件配置中启用。手动分析支持 DSH 历史会话和导入的 Codex、Claude Code 会话，结果可保存回看；DSH 会话还会提示分析之后是否有新活动。
-
-Codex、Claude Code 导入均为只读，分析结果留在 Focusing，不会控制原工具或向原会话注入纠偏消息。协作室当前仍只选择 DSH 会话。
+Codex、Claude Code 导入仍为只读，Focusing 不会控制原工具或向原会话写入内容。协作室当前仍只选择 DSH 会话。
 
 ## 可选界面调节
 
@@ -160,55 +155,51 @@ Codex、Claude Code 导入均为只读，分析结果留在 Focusing，不会控
 
 开关与字号保存在 Focusing 设置中；标签列表与未读状态保存在当前浏览器，刷新后恢复。顶部 Focusing 图标用于进入工作台，在工作台中则显示“返回会话”。
 
+重设计新增的界面开关（保存后生效；默认值见各条）：
+
+- **Focusing 工作区侧栏**（默认关闭）：按工作区组织会话，关闭后恢复 DSH 原生侧栏。
+- **旧版报告生成与模板编辑**（默认关闭）：旧版「整理与报告」默认只读保留；开启后恢复迁移期的模板生成/编辑与旧报告追问等入口。
+- **原生会话历史工具**（默认开启）：任意 DSH 会话都可调用只读的 `focus_list_sessions`、`focus_read_session`、`focus_activity`，并可配合内嵌 `history-ask` Skill 回答历史问题。关闭后工具调用会被拒绝。
+- **隐藏 Focusing 历史问答页**（默认开启）：移除旧问答入口与会话栏，历史问答改在原生 DSH 会话中进行；关闭后恢复旧问答页。
+
 界面适配针对 DSH 0.2.2-rc 系列的页面结构，升级 DSH 后需复核；关闭对应开关可恢复原生布局。
 
+## 工作区侧栏与周复盘（重设计中）
+
+这一版正在把 Focusing 定位为 DSH 之上的「工作区体验层 + 跨来源证据层」。以下功能已在开发分支实现，**尚未在真实 DSH 桌面 profile 中做页面验收**：
+
+- **Focusing 工作区侧栏**（设置 → 界面，默认关闭）：开启后左侧栏按工作区分组展示 DSH 会话与 Codex / Claude Code 导入会话，支持筛选、添加工作区，并可打开工作区首页。关闭或卸载插件即恢复 DSH 原生侧栏。
+- **工作区首页**：在 Focusing 主面板中查看某个工作区的 DSH / Codex / Claude 会话与最近活动。
+- **周复盘**：新增「周复盘」页面，配置周次范围（IANA 时区、星期、时间、来源、工作区、项目、语言），由 DSH 原生 Schedule 创建/更新/暂停/恢复/立即运行每周任务；Focusing 不自己调度。
+- **周复盘证据**：`focus_week_evidence` 只读工具给出确定性的周证据包（按工作区的事实、改动文件、命令、失败、未完成会话、覆盖警告、上周未闭环）。Schedule 任务的 prompt 直接携带周复盘写作规则，生成带引用的 Markdown 周复盘。证据包还会附带上一期已保存报告中的「下周优先事项 / 未闭环」列表，供逐条对照。
+- **历史周复盘**：从 DSH Schedule 投递记录同步每次生成的报告，按周次保存在 Focusing 账本中，可在周复盘页面回看。
+- **原生历史问答**：原生会话历史工具默认开启，原生 DSH 会话可直接查询跨来源历史并使用 `history-ask` Skill；旧 Focusing 问答页默认隐藏（代码暂保留，可在界面设置中恢复）。
+- **旧版报告迁移**：旧版「整理与报告」默认只读保留（可查看/复制/下载），生成与模板编辑入口默认隐藏，可跳转到新的「周复盘」；迁移开关可在界面设置中恢复旧生成能力。
+
+旧的自建报告聊天/模板编辑/生成器方向将逐步退出，详见 [重设计方案](docs/redesign-plan.md) 与 [DSH 0.3.x 接口核实记录](docs/dsh-0.3-interface-notes.md)。
+
 <details>
-<summary>独立网页（已封存，开发参考）</summary>
+<summary>可选的本地网页桥接</summary>
 
-独立浏览器服务暂不启用。以下保留实现与启动说明，重新启用前需完成接入及权限验证。
-
-<!-- 功能恢复并完成验收后再补截图：![独立网页工作台](docs/images/standalone-workbench.webp) -->
-
-网页直接加载与 DSH 插件相同的 [Workbench](lib/client.js)，共用导航、记录页、设置对话框和样式。纯本地运行时读取 Codex、Claude Code 日志，支持外部模型分析和报告；DSH 桥接模式接入原生会话、Host 模型、历史问答和协作室，使用 DSH 已注册的业务接口。
-
-```bash
-# 在仓库中启动，默认监听 http://127.0.0.1:8765
-node lib/standalone.mjs
-
-# 选择空闲端口，启动后打印实际 URL
-node lib/standalone.mjs --port 0
-
-# 指定独立数据目录
-FOCUSING_DATA_DIR=/tmp/focusing-demo node lib/standalone.mjs --port 0
-```
-
-作为 npm 包安装后，也可运行 `focusing serve`。打开命令输出的 `FOCUSING_URL`，在顶栏设置的来源页开启 Claude Code 或 Codex 导入。页面支持：
-
-- 来源开关、自动/手动目录、索引状态和错误提示。
-- 按时间、来源、项目、工作区及关键词筛选记录；展开查看会话详情。
-- 活动日历、手动分析、Markdown/JSON 导出、报告模板和报告追问。
-- 外部模型设置、连接测试及模型目录读取。
-
-会话 Tag 使用稳定 ID：`source:claude`、`project:项目名`、`workspace:完整路径`。多个 Tag 按 AND 匹配；同名项目可通过工作区完整路径区分。范围问答会把所选 Tag 绑定到历史读取工具，继续追问也沿用该范围。
-
-纯本地模式没有 DSH 服务连接时，页面按实际能力隐藏 DSH 问答、协作室及原会话操作。桥接模式复用 DSH 中现有的会话、模型、问答历史、报告、分析和协作室；当前网页桥接尚未支持打开原会话、复制后跳转及未发送草稿，这些操作依赖 DSH Client 导航。
+Focusing 没有独立运行的本地网页模式，也不提供面向第三方系统的观测接口。需要在本机浏览器中查看时，可以在 DSH 内临时开启桥接：网页直接加载与 DSH 插件相同的 [Workbench](lib/client.js)，复用 DSH 中现有的会话、模型、问答历史、报告和协作室；当前网页桥接尚未支持打开原会话、复制后跳转及未发送草稿，这些操作依赖 DSH Client 导航。
 
 在 DSH 中可让 Agent 调用 `focusing_web`：`action: "start"` 启动桥接并返回私有访问 URL，`status` 查看状态，`stop` 关闭监听且保留所有历史。首次打开 URL 后会跳转到不含凭证的地址，并使用 HttpOnly、SameSite=Strict cookie。重启桥接会生成新的凭证；不要公开分享首次访问链接。该工具与已鉴权 DSH 域下的 `/api/dsh-focusing.bridge` 启停接口调用相同操作，默认不会自动开启监听。
 
-服务仅监听 `127.0.0.1`、`::1` 或 `localhost`，校验 Host、端口、Origin 和跨站请求，不提供局域网访问。纯本地设置与索引默认保存到 `~/.focusing`，可用 `FOCUSING_DATA_DIR` 或 `--data-dir` 修改。按 `Ctrl+C` 停止时会等待在途索引读取结束。
+服务仅监听 `127.0.0.1`、`::1` 或 `localhost`，校验 Host、端口、Origin 和跨站请求，不提供局域网访问。
 
 </details>
 
 ## 安装、升级与开始使用
 
-**版本要求：** 0.2.1 开发版要求 DSH `>=0.2.2-rc.2 <0.3.0`，历史顾问使用该版本核查过的原生子 Agent 和预设接口。已发布的 0.2.0 仍为 `>=0.2.1-rc.3 <0.3.0`。界面增强适配说明见「可选界面调节」。
+**版本要求：** 当前开发分支要求 DSH `>=0.3.0-rc.5 <0.4.0`（按本机 DSH 0.3.0-rc.5 核实公开 Slot、服务与 Schedule 契约）。已发布的 0.2.x 版本要求 DSH 0.2.x，不在本分支声明范围内。界面增强适配说明见「可选界面调节」。
 
 ### 验证与限制
 
 - 已发布的 0.2.0：隔离 `DSH_PROFILE_DIR` 运行全量测试，408 项通过；入口语法检查及 npm 打包预检通过。
 - 0.2.1 开发版：隔离配置目录的全量测试 605 项通过，语法检查及 npm 打包预检通过。接口按 DSH 0.2.2-rc.2 核查；真实工具注册表和 native executor 的历史顾问隔离验证通过，未调用模型。草稿功能会检查所需服务，不可用时给出错误提示。
 - 自动化测试不替代真实页面验收；设置页视觉效果及实际输入框交接仍需在运行页面核对。
-- 独立网页服务保持封存，多 harness 编排未实现。
+- 重设计相关能力（工作区侧栏、工作区首页、周复盘页面/证据工具/Skill/Schedule 适配/历史账本、原生历史工具与 Skill）已通过隔离环境自动化测试（当前 712 项），并在隔离 `DSH_HOME` + `DSH_PROFILE_DIR` 的临时 DSH 0.3.0-rc.5 web profile 中验证过真实 Host 启动、路由与每周任务创建/暂停/删除；尚未在真实桌面浏览器中做视觉/交互验收，也未验证模型实际调用与到点自动投递。
+- 多 harness 编排未实现。
 
 完整版本变更见 [更新记录](CHANGELOG.md)。
 
@@ -249,11 +240,11 @@ npm pack
 | 功能 | 模型来源 |
 |---|---|
 | 历史问答 | 原生 DSH 会话的模型，需要工具调用能力 |
-| 报告、报告追问、专注分析 | 插件模型设置：DSH 模型或外部 OpenAI 兼容接口 |
+| 报告、报告追问、协作室发言 | 插件模型设置：DSH 模型或外部 OpenAI 兼容接口 |
 | 协作室 | 默认跟随插件设置，也可为参与者单独选择模型 |
 | 接续会话的历史顾问 | DSH 原生子 Agent 使用的模型，需要工具调用能力；不使用报告的外部接口循环 |
 
-插件模型设置不替换普通 DSH 聊天选择的模型。保存设置不会自动分析内容；连接测试只发送探测文本。专注分析可预览将发送的提示词与材料，API Key 留在 Host，页面只收到是否已配置的标记。
+插件模型设置不替换普通 DSH 聊天选择的模型。保存设置不会自动分析内容；连接测试只发送探测文本。API Key 留在 Host，页面只收到是否已配置的标记。
 
 模型 id 可能本身带斜杠（如 `copilot/auto`），选择器按第一个斜杠拆分，不会截断。已保存但供应商不再提供的模型会在启动、打开模型列表或保存设置时自动修复：能唯一补全的就补全，否则清空该选项、回落到「跟随 DSH 当前默认模型」，避免每次调用都报 `UNKNOWN_MODEL`。
 
@@ -276,7 +267,7 @@ npm pack
 - **统计不等于完整审计**：大范围报告会压缩上下文；文件、失败和命令提取依赖事件格式。活动量不能直接表示工时。
 - **历史时区使用固定偏移**：不是 IANA 时区，跨夏令时切换的时间范围需要核对。查询采用 `[start, end)`，包含开始、不包含结束；活动查询单次最多 366 天。
 
-原始会话从 DSH 服务、本机 Codex rollout 或 Claude Code JSONL 只读获取。发起问答、报告、分析和协作讨论时，相关材料会发送到所选模型服务。历史消息及工具输出作为资料处理，不能被当作新的执行指令。
+原始会话从 DSH 服务、本机 Codex rollout 或 Claude Code JSONL 只读获取。发起问答、报告或协作讨论时，相关材料会发送到所选模型服务。历史消息及工具输出作为资料处理，不能被当作新的执行指令。
 
 <details>
 <summary>本地存储与开发入口</summary>
@@ -288,13 +279,12 @@ npm pack
 | `dsh-focusing.analysis.json` | 模型、连接和来源设置 |
 | `dsh-focusing.todos.json` | 独立个人四象限任务与进度 |
 | `dsh-focusing.digests.json` | 整理报告与分批生成检查点 |
-| `dsh-focusing.digests.json.snapshots/` | 整理所选范围的不可变摘录快照；暂不自动清理 |
+| `dsh-focusing.digests.json.snapshots/` | 整理所选范围的不可变摘录快照；删除或淘汰报告时回收，启动时清理孤儿；引用快照超过 512 MiB 时淘汰最旧的含快照报告，保留最新一份 |
 | `dsh-focusing.digests.json.templates.json` | 自定义报告模板，最多 50 个 |
 | `dsh-focusing.digests.json.asks.json` | 旧版问答记录 |
 | `dsh-focusing.digests.json.native-sessions.json` | 原生问答的会话 ID、查询范围和归档状态，消息存于 DSH 会话日志 |
 | `dsh-focusing.rooms.json` | 协作室快照、讨论与简报 |
 | `dsh-focusing.history/` | 不可变历史快照、SHA-256 校验与主会话／顾问关联；顾问对话另由 DSH Session 保存 |
-| `dsh-focusing.reviews.json` | 单会话分析历史 |
 | `dsh-focusing.codex-index.json` | Codex 索引缓存 |
 | `dsh-focusing.claude-index.json` | Claude Code 索引缓存 |
 | `dsh-focusing.activity-index.json` | 活动日历的每日时间线缓存（只含计数与时间，不含对话文本） |
@@ -302,11 +292,11 @@ npm pack
 
 ### 核心层与宿主边界
 
-来源、查询和模型模块可以在没有 Cordis、HTTP 或 DSH 服务查找的情况下实例化。DSH 插件和独立本地服务共用这些模块与 Workbench；桥接模式转发到已有的 DSH 业务处理器，避免另建一套会话和设置存储。
+来源、查询和模型模块可以在没有 Cordis、HTTP 或 DSH 服务查找的情况下实例化。DSH 插件与本地网页桥接共用这些模块与 Workbench；桥接转发到已有的 DSH 业务处理器，避免另建一套会话和设置存储。
 
 - `imported-runtime.mjs` 管理导入来源的目录、索引、状态、详情和后台读取生命周期；目录切换会退休旧 reader 并纳入清理等待，日历排除外部来源时只做轻量状态检查。
 - `context-service.mjs` 提供记录列表、详情、活动统计和报告取材，不处理 HTTP 协议。
-- `model-gateway.mjs` 统一报告、追问、协作室、专注分析和连接测试的一次性模型调用；Host 模型与外部 OpenAI 兼容接口都是注入的驱动。
+- `model-gateway.mjs` 统一报告、追问、协作室和连接测试的一次性模型调用；Host 模型与外部 OpenAI 兼容接口都是注入的驱动。
 - 原生 DSH 问答 Agent、会话复制/归档、实时干预和 UI Slot 仍属于 Host 适配层。
 
 | 模块 | 代码入口 |
@@ -316,9 +306,8 @@ npm pack
 | 来源运行时 | `lib/imported-runtime.mjs` |
 | 上下文查询 | `lib/context-service.mjs` |
 | 一次性模型网关 | `lib/model-gateway.mjs` |
-| 独立应用与服务 | `lib/standalone-app.mjs`、`lib/standalone-server.mjs`、`lib/standalone.mjs` |
-| 共享网页入口 | [index.html](web/index.html)、[standalone-shell.js](web/standalone-shell.js)、[theme.css](web/theme.css) |
-| DSH 桥接 | [dsh-bridge.mjs](lib/dsh-bridge.mjs) |
+| DSH 本地网页桥接 | [dsh-bridge.mjs](lib/dsh-bridge.mjs)、[bridge-server.mjs](lib/bridge-server.mjs) |
+| 桥接网页入口 | [index.html](web/index.html)、[bridge-shell.js](web/bridge-shell.js)、[theme.css](web/theme.css) |
 | Codex 导入 | `lib/codex-rollout.mjs`、`lib/codex-index.mjs` |
 | Claude Code 导入 | `lib/claude-code.mjs` |
 | 历史问答 | `lib/ask.mjs`、`lib/ask-store.mjs`、`lib/context-tools.mjs`、`lib/native-ask-routes.mjs`、`lib/focusing-session-store.mjs` |
@@ -326,7 +315,7 @@ npm pack
 | 模板与报告 | `lib/template-store.mjs`、`lib/digest.mjs`、`lib/digest-store.mjs`、`lib/context-routes.mjs` |
 | 活动与时间 | `lib/activity.mjs`、`lib/time-range.mjs` |
 | 协作室 | `lib/room.mjs`、`lib/room-routes.mjs` |
-| 检测与分析 | `lib/detector.mjs`、`lib/correction.mjs`、`lib/review.mjs`、`lib/review-store.mjs` |
+| 模型路由与连接测试 | `lib/review.mjs` |
 
 ```bash
 # 隔离测试状态

@@ -35,16 +35,10 @@ test("one gateway serves completions, review and connection tests with per-call 
   });
   assert.equal(overridden.model, "p2/m2");
 
-  const reviewer = gateway.with({ resolveRoute: async () => ({ provider: "session", model: "last" }) });
-  const reviewed = await reviewer.review({ metadata: { project: "core", goal: "task" }, activities: [] });
-  assert.equal(reviewed.ok, true, JSON.stringify(reviewed));
-  assert.equal(reviewed.stuck, false);
-  assert.equal(reviewed.model, "session/last");
-
   const tested = await gateway.test();
   assert.equal(tested.ok, true);
   assert.equal(tested.model, "p/m");
-  assert.deepEqual(requests.map(request => `${request.provider}/${request.model}`), ["p/m", "p2/m2", "session/last", "p/m"]);
+  assert.deepEqual(requests.map(request => `${request.provider}/${request.model}`), ["p/m", "p2/m2", "p/m"]);
 });
 
 test("the Host model port may become available after gateway creation", async () => {

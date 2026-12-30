@@ -6,7 +6,7 @@ import fs from "node:fs";
 
 const SOURCE = fs.readFileSync(new URL("../lib/client.js", import.meta.url), "utf8");
 
-function load({ uiWorkspace, storage, workspaces, sessions, conversation } = {}) {
+function load({ uiWorkspace, storage, workspaces, sessions, conversation, capabilities, legacyAsk = true, openSession } = {}) {
   let captured;
   globalThis.window = { __ModuleLoader__: { load: d => { captured = d; } }, sessionStorage: storage };
   globalThis.fetch ??= async () => ({ ok: true, json: async () => ({}) });
@@ -27,19 +27,22 @@ function load({ uiWorkspace, storage, workspaces, sessions, conversation } = {})
   let Workbench, injected;
   api.apply({
     locale: { bind: () => k => dict[k] ?? k, register: (ns, l, table) => { if (l === "zh") Object.assign(dict, table); return () => {}; }, subscribe: () => () => {} },
-    effect: fn => fn(), get: n => ({ uiWorkspace, workspaces, sessions, conversation })[n],
+    effect: fn => fn(), get: n => ({ uiWorkspace, workspaces, sessions, conversation, focusingCapabilities: capabilities })[n],
     slots: { inject: (n, fn) => fn(), register: (o, c) => { if (o.name === "focusing.panel.body") { Workbench = c; injected = o.inject?.(); } return () => {}; } },
   });
+  // The legacy Ask page is hidden by default since the history-Q&A convergence;
+  // these tests exercise that page, so they opt back in explicitly.
+  if (legacyAsk) Workbench.interfaceFeatures.accept({ focusingAskHidden: false });
   const render = (preset) => {
     // A copy: an async setState left over from an earlier test must not write
     // back into the shared preset array.
     states = preset ? [...preset] : []; index = 0; refs = []; refIndex = 0;
-    return Workbench({ ...injected, t: k => dict[k] ?? k, subscribeLocale: () => () => {}, openSession: () => {} });
+    return Workbench({ ...injected, t: k => dict[k] ?? k, subscribeLocale: () => () => {}, openSession: openSession || (() => {}) });
   };
   // The page the Workbench would show next: state 1 is `view`.
-  const rerender = () => { index = 0; refIndex = 0; return Workbench({ ...injected, t: k => dict[k] ?? k, subscribeLocale: () => () => {}, openSession: () => {} }); };
+  const rerender = () => { index = 0; refIndex = 0; return Workbench({ ...injected, t: k => dict[k] ?? k, subscribeLocale: () => () => {}, openSession: openSession || (() => {}) }); };
   const seedTemplates = list => Workbench.tplSeed(list);
-  return { render, rerender, dict, startDraft: injected.startDraft, store: Workbench.askStore, seedTemplates, view: () => states[1], state: () => states };
+  return { render, rerender, dict, startDraft: injected.startDraft, store: Workbench.askStore, seedTemplates, Workbench, view: () => states[1], state: () => states };
 }
 const text = n => typeof n === "string" ? n : Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" ? (n.children || []).map(text).join("") : "";
 // Arrays are flattened the way React flattens them, so a mapped child list is
@@ -57,7 +60,13 @@ const digest = {
   followups: [{ q: "还差什么", a: "- 验证" }],
 };
 
-const HOME = (extra = {}) => [0, "home", null, null, "", [], "", "", { range: { label: "本周" }, stats: { sessions: 3, projects: 2, activeDays: 2 } }];
+const HOME_RECS = [
+  { id: "r-old", source: "dsh", title: "较早的会话", cwd: "/w/old", project: "old", gist: "更早", lastAt: Date.now() - 86400000 * 2, turns: 2 },
+  { id: "r-new", source: "dsh", title: "刚聊完的会话", cwd: "/w/new", project: "app", gist: "**重点**结论", lastAt: Date.now() - 60000, turns: 5 },
+  { id: "r-codex", source: "codex", title: "Codex 实验", cwd: "/w/exp", project: "exp", gist: "实验结论", lastAt: Date.now() - 600000, turns: 3 },
+  { id: "r-third", source: "dsh", title: "第三近的会话", cwd: "/w/third", project: "third", gist: "第三条", lastAt: Date.now() - 1200000, turns: 1 },
+];
+const HOME = (extra = {}) => [0, "home", null, null, "", [], "", "", { range: { label: "最近 30 天" }, stats: { sessions: 3, projects: 2, activeDays: 2, turns: 41 }, records: extra.records || HOME_RECS }];
 
 test("tool-only consecutive assistant rounds render as one grouped call run", () => {
   const env = load();
@@ -75,20 +84,39 @@ test("tool-only consecutive assistant rounds render as one grouped call run", ()
   assert.equal(find(tree, n => n.props?.className === "fz-call").length, 2, "calls remain individually inspectable inside the group");
 });
 
-test("home prioritizes activity and recent content without repeating feature cards", () => {
+test("home leads with resumable recent sessions and drops duplicate metric and nav cards", () => {
   const env = load();
   const { render, dict } = env;
-  env.store.seed([{ id: "a", title: "上周做了什么", status: "idle", messages: [], steps: [], updatedAt: Date.now() }]);
   const tree = render(HOME());
   const all = text(tree);
   assert.match(all, new RegExp(dict.wb_heroTitle));
-  const stats = find(tree, n => n.props?.className === "fw-stats fw-home-stats")[0];
-  assert.equal(text(find(stats, n => n.type === "strong")[0]), "3", "the week's session count is a stat tile");
-  assert.equal(find(tree, n => n.props?.className === "fw-page-head").length, 1, "the page opens with the shared header");
-  assert.equal(find(tree, n => n.props?.className === "fw-caps" || n.props?.className === "fw-cap").length, 0);
+  assert.equal(find(tree, n => n.props?.className === "fw-page-head").length, 1, "shared page header");
+  assert.equal(find(tree, n => n.props?.className === "fw-rec-metric").length, 0, "home no longer repeats the records metric cards");
+  assert.equal(find(tree, n => n.props?.className === "fw-home-tile").length, 0, "home no longer repeats navigation tiles");
   assert.equal(find(tree, n => n.type === "textarea").length, 0, "nothing is typed on the home page");
-  assert.ok(all.includes("上周做了什么"), "the latest chats are listed");
-  assert.ok(all.includes(dict.wb_recentChats) && all.includes(dict.wb_recent));
+  const cards = find(tree, n => n.props?.className === "fw-home2-resume");
+  assert.equal(cards.length, 3, "shows the three most recently active sessions");
+  assert.ok(text(cards[0]).includes("刚聊完的会话"));
+  assert.ok(text(cards[1]).includes("Codex 实验"));
+  assert.ok(text(cards[2]).includes("第三近的会话"));
+  assert.ok(!text(cards[0]).includes("**"), "markdown emphasis is stripped from resume snippets");
+  assert.match(all, /最近 30 天：3 个会话/);
+  assert.equal(find(tree, n => n.type === env.Workbench.ActivityCalendar).length, 1, "keeps the activity calendar");
+  assert.ok(all.includes(dict.wb_homeTodos) && all.includes(dict.wb_homeOutputs));
+});
+
+test("home resume buttons open DSH sessions directly and route imported sessions into records detail", () => {
+  const opened = [];
+  const env = load({ openSession: id => opened.push(id) });
+  let tree = env.render(HOME());
+  const dshBtn = find(tree, n => n.type === "button" && text(n) === env.dict.wb_openSession)[0];
+  dshBtn.props.onClick();
+  assert.deepEqual(opened, ["r-new"]);
+
+  const detailBtn = find(tree, n => n.type === "button" && text(n) === env.dict.wb_homeOpenDetail)[0];
+  detailBtn.props.onClick();
+  tree = env.rerender();
+  assert.equal(env.view(), "records", "Codex resume opens the records detail view for that session");
 });
 
 test("the Focusing brand returns home and the sidebar does not duplicate it", () => {
@@ -101,7 +129,88 @@ test("the Focusing brand returns home and the sidebar does not duplicate it", ()
   brand.props.onClick();
   assert.equal(env.view(), "home");
   const nav = find(env.render(HOME()), n => String(n.props?.className ?? "").startsWith("fw-nav-item")).map(n => n.props.title);
-  assert.deepEqual(nav, [env.dict.todo_pageTitle, env.dict.wb_ask, env.dict.wb_records, env.dict.wb_digests, env.dict.wb_rooms, env.dict.wb_focus]);
+  assert.deepEqual(nav, [env.dict.todo_pageTitle, env.dict.wb_ask, env.dict.wb_records, env.dict.wb_weekly, env.dict.wb_artifacts, env.dict.wb_rooms]);
+  assert.equal(nav.includes(env.dict.wb_focus), false, "the retired focus guard no longer has a navigation entry");
+  assert.equal(nav.includes(env.dict.wb_digests), false, "legacy Digests no longer occupies a primary navigation entry");
+  const roomState = HOME(); roomState[1] = "room";
+  const roomNav = find(env.render(roomState), n => n.props?.className === "fw-nav-item active" && n.props.title === env.dict.wb_rooms)[0];
+  assert.equal(roomNav.props["aria-current"], "page", "the visual room selection is also exposed to assistive technology");
+  const handoffState = HOME(); handoffState[1] = "result"; handoffState[3] = { ...digest, kind: "handoff" };
+  const recordNav = find(env.render(handoffState), n => n.props?.className === "fw-nav-item active" && n.props.title === env.dict.wb_records)[0];
+  assert.equal(recordNav.props["aria-current"], "page", "a handoff result belongs to Records in both semantics and styling");
+});
+
+test("hiding the legacy Ask page removes its nav entry and conversation rail and falls back to home", () => {
+  const env = load();
+  env.store.seed([{ id: "a", title: "第一个话题", status: "idle", messages: [], steps: [], updatedAt: 2 }]);
+  env.Workbench.interfaceFeatures.accept({ focusingAskHidden: true });
+  let tree = env.render(HOME());
+  const nav = find(tree, n => String(n.props?.className ?? "").startsWith("fw-nav-item")).map(n => n.props.title);
+  assert.equal(nav.includes(env.dict.wb_ask), false, "the Ask entry is hidden");
+  assert.equal(find(tree, n => n.props?.className === "fw-nav-chats").length, 0, "its conversation rail is hidden too");
+  assert.equal(text(tree).includes("第一个话题"), false, "a hidden destination is not promoted on the home page");
+  const askState = [...HOME()]; askState[1] = "ask";
+  tree = env.render(askState);
+  assert.equal(find(tree, n => n.props?.className === "fw-chat-main").length, 0, "the old Ask shell is not rendered");
+});
+
+test("without any explicit preference the legacy Ask page is hidden by default", () => {
+  const env = load({ legacyAsk: false });
+  env.store.seed([{ id: "a", title: "第一个话题", status: "idle", messages: [], steps: [], updatedAt: 2 }]);
+  const tree = env.render(HOME());
+  const nav = find(tree, n => String(n.props?.className ?? "").startsWith("fw-nav-item")).map(n => n.props.title);
+  assert.equal(nav.includes(env.dict.wb_ask), false);
+  assert.equal(find(tree, n => n.props?.className === "fw-nav-chats").length, 0);
+  const askState = [...HOME()]; askState[1] = "ask";
+  assert.equal(find(env.render(askState), n => n.props?.className === "fw-chat-main").length, 0);
+});
+
+test("home panel links go to weekly, todos and records and never surface disabled rooms", () => {
+  const env = load({ legacyAsk: false, capabilities: { canRooms: false } });
+  let tree = env.render(HOME());
+  const allButtons = find(tree, n => n.type === "button").map(n => text(n));
+  assert.equal(allButtons.some(label => label.includes(env.dict.wb_rooms)), false);
+
+  const todosLink = allButtons.indexOf(env.dict.wb_homeAllTodos + " →");
+  assert.ok(todosLink >= 0);
+  find(tree, n => n.type === "button")[todosLink].props.onClick();
+  env.rerender();
+  assert.equal(env.view(), "todos");
+
+  tree = env.render(HOME());
+  const weeklyBtn = find(tree, n => n.type === "button" && text(n).includes(env.dict.wb_homeAllWeekly))[0];
+  weeklyBtn.props.onClick();
+  env.rerender();
+  assert.equal(env.view(), "weekly");
+});
+
+test("home todo list shows active tasks and completes one in place without navigating away", async () => {
+  const calls = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+    return { ok: true, json: async () => ({ ok: true, tasks: [{ id: "t1", title: "写交接文档", status: "todo", quadrant: "plan", revision: 2 }] }) };
+  };
+  try {
+    const env = load({ capabilities: { canRooms: false } });
+    env.render(HOME());
+    const baseStates = env.state();
+    const preset = [...baseStates];
+    preset[preset.length - 1] = { tasks: [
+      { id: "t-later", title: "以后再说", status: "todo", quadrant: "later", revision: 1 },
+      { id: "t-doing", title: "正在写的报告", status: "doing", quadrant: "do", revision: 1 },
+      { id: "t-plan", title: "计划项", status: "todo", quadrant: "plan", revision: 1 },
+    ] };
+    const tree = env.render(preset);
+    const rows = find(tree, n => n.props?.className === "fw-home2-todo-row");
+    assert.equal(rows.length, 3);
+    assert.ok(text(rows[0]).includes("正在写的报告"), "in-progress tasks lead the home todo card");
+    const doneBtn = find(tree, n => n.type === "button" && String(n.props?.["aria-label"] || "").startsWith(env.dict.todo_done))[0];
+    await doneBtn.props.onClick();
+    await new Promise(r => setImmediate(r));
+    assert.ok(calls.some(c => c.url.includes("/api/dsh-focusing.todos") && c.body?.task?.status === "done"));
+    assert.equal(env.view(), "home", "checking off a task keeps the user on home");
+  } finally { globalThis.fetch = prevFetch; }
 });
 
 test("the Ask page is the thread and one input; the conversation list lives in the sidebar", () => {
@@ -343,6 +452,32 @@ test("a running digest shows its stages", () => {
   assert.ok(all.includes("2 个会话"));
 });
 
+test("a legacy report result is read-only by default: view and export stay, regenerate, follow-up and delete are hidden", () => {
+  const env = load();
+  const { render, dict } = env;
+  const tree = render([0, "result", "d1", digest, "", [], "", "", null]);
+  assert.equal(find(tree, n => n.type === "textarea").length, 0, "no follow-up input in read-only mode");
+  assert.equal(find(tree, n => n.type === "button" && text(n) === dict.wb_regen).length, 0);
+  assert.equal(find(tree, n => n.type === "button" && n.props?.["aria-label"] === dict.wb_delete).length, 0);
+  assert.ok(find(tree, n => n.type === "button" && text(n) === dict.wb_copy).length > 0, "copy stays available");
+  assert.ok(find(tree, n => n.type === "button" && text(n) === dict.wb_download).length > 0, "download stays available");
+  assert.match(text(tree), /只读保留/);
+
+  // The migration switch restores the old authoring controls.
+  env.Workbench.interfaceFeatures.accept({ legacyReportsEnabled: true });
+  const enabled = render([0, "result", "d1", digest, "", [], "", "", null]);
+  assert.ok(find(enabled, n => n.type === "textarea").length > 0, "follow-up returns when legacy reports are enabled");
+  assert.ok(find(enabled, n => n.type === "button" && text(n) === dict.wb_regen).length > 0);
+});
+
+test("handoff results keep their actions even while legacy reports are read-only", () => {
+  const env = load();
+  const { render, dict } = env;
+  const tree = render(resultState(handoffDigest({ status: "done", result: digest.result })));
+  assert.ok(find(tree, n => n.type === "textarea").length > 0, "handoffs remain part of the records workflow");
+  assert.ok(find(tree, n => n.type === "button" && text(n) === dict.wb_regen).length > 0);
+});
+
 test("records and digests views render lists", () => {
   const { render } = load();
   const rec = { id: "s1", title: "修复登录", cwd: "/w/app", project: "app", gist: "g", turns: 2, calls: 5, todosDone: 1, todosTotal: 2, lastAt: Date.now() };
@@ -375,6 +510,9 @@ test("records are a source switch over workspace bars, and a bar unfolds its ses
   const pills = find(tree, n => n.props?.className === "fw-pill gray").map(text);
   assert.ok(pills.includes("DSH"), "the record is labelled by source");
   assert.ok(!text(tree).includes("旧 Codex 会话"), "the other source is not listed until it is chosen");
+  for (const row of find(tree, n => n.props?.className === "fw-rec-btn")) {
+    assert.equal(find(row, n => n !== row && n.type === "button").length, 0, "tag controls are siblings, never nested inside the record button");
+  }
 
   // Choosing Codex keeps the same shape, with the imported sessions in it.
   const codexTab = find(tree, n => n.type === "button" && String(n.props?.className || "").startsWith("fw-src") && text(n).includes(dict.wb_sourceCodex))[0];
@@ -398,6 +536,62 @@ test("records are a source switch over workspace bars, and a bar unfolds its ses
   assert.equal(openedRows.length, 1, "the first workspace starts unfolded");
   find(backToCodex, n => n.props?.className === "fw-ws-head")[0].props.onClick();
   assert.equal(find(rerender(), n => n.props?.className === "fw-rec").length, 0, "clicking the bar folds its sessions away");
+});
+
+test("records open several recent workspaces at once, toggle independently and clean summary markdown", () => {
+  const env = load();
+  const now = Date.now();
+  const list = ["a", "b", "c", "d"].map(k => ({ id: k, title: `会话 ${k}`, cwd: `/w/${k}`, gist: "已完成 **加粗结论** 和 `code` 修复 ## 下一步", turns: 3, calls: 12, lastAt: now - Number(k.charCodeAt(0)) }));
+  const records = { ok: true, records: list, stats: { sessions: 4, turns: 12, calls: 48 }, range: { label: "本周" }, projects: [], workspaces: [] };
+  let tree = env.render([0, "records", null, null, "", [], "", "", null, "", false, "", "this-week", "", "", "", records, ""]);
+  assert.equal(find(tree, n => n.props?.className === "fw-rec").length, 3, "the three most recent workspaces start unfolded, not just one");
+  assert.ok(!text(tree).includes("**"), "markdown emphasis markers never leak into compact summaries");
+  assert.equal(find(tree, n => String(n.props?.className || "").includes("fw-rec-tags")).length, 0, "raw canonical tag chips do not clutter list rows");
+  // Clicking the fourth (folded) workspace unfolds it without closing the first three.
+  find(tree, n => n.props?.className === "fw-ws-head").at(-1).props.onClick();
+  tree = env.rerender();
+  assert.equal(find(tree, n => n.props?.className === "fw-rec").length, 4);
+  // Clicking the first workspace folds only that one.
+  find(tree, n => n.props?.className === "fw-ws-head")[0].props.onClick();
+  tree = env.rerender();
+  assert.equal(find(tree, n => n.props?.className === "fw-rec").length, 3);
+  assert.ok(text(tree).includes("会话 b"), "neighbouring groups stay open");
+});
+
+test("records offers workspace cards and a day-grouped timeline view with overview metrics", () => {
+  const env = load();
+  const now = Date.now();
+  const recs = [
+    { id: "a", title: "今天的会话", cwd: "/w/app", project: "app", gist: "摘要", turns: 3, calls: 9, files: 2, lastAt: now },
+    { id: "b", title: "昨天的会话", cwd: "/w/other", project: "other", gist: "摘要 2", turns: 1, calls: 4, files: 0, lastAt: now - 86400000 },
+  ];
+  const records = { ok: true, records: recs, stats: { sessions: 2, projects: 2, activeDays: 2, turns: 4, calls: 13, failed: 1 }, range: { label: "本周" }, projects: [], workspaces: [] };
+  let tree = env.render([0, "records", null, null, "", [], "", "", null, "", false, "", "this-week", "", "", "", records, ""]);
+  assert.equal(find(tree, n => n.props?.className === "fw-rec-metric").length, 4, "four overview metric cards render");
+  assert.equal(find(tree, n => String(n.props?.className || "").startsWith("fw-ws") && n.props["data-group"] === "day").length, 0);
+  const timelineBtn = find(tree, n => n.type === "button" && n.props?.className === "" && text(n).includes(env.dict.wb_viewByTime))[0];
+  assert.ok(timelineBtn, "timeline view switch is rendered");
+  timelineBtn.props.onClick();
+  tree = env.rerender();
+  assert.equal(find(tree, n => String(n.props?.className || "").startsWith("fw-ws") && n.props["data-group"] === "day").length, 2, "timeline groups sessions into day cards");
+});
+
+test("a null detail response explains the empty state instead of spinning forever", () => {
+  const env = load();
+  const rec = { id: "s1", title: "历史会话", cwd: "/w/app", gist: "g", turns: 1, calls: 1, lastAt: Date.now() };
+  const records = { ok: true, records: [rec], stats: { sessions: 1, turns: 1, calls: 1 }, range: { label: "本周" }, projects: [], workspaces: ["/w/app"] };
+  const tree = env.render([0, "records", null, null, "", [], "", "", null, "", false, "", "this-week", "", "", "", records, "", rec.id, { empty: true }]);
+  assert.match(text(tree), new RegExp(env.dict.wb_recDetailEmpty));
+  assert.ok(!text(tree).includes(env.dict.wb_loading));
+});
+
+test("record read failures are explained instead of looking like an empty week", () => {
+  const env = load();
+  const failed = env.render([0, "records", null, null, "", [], "", "", null, "", false, "", "this-week", "", "", "", { ok: true, records: [], stats: { sessions: 0, turns: 0, calls: 0 }, range: { label: "本周" }, errors: ["session log unreadable"] }, ""]);
+  assert.match(text(failed), new RegExp(env.dict.wb_partialSources));
+  assert.match(text(failed), new RegExp(env.dict.wb_recUnavailable));
+  assert.match(text(failed), /session log unreadable/);
+  assert.ok(!text(failed).includes(env.dict.wb_noRecords));
 });
 
 test("the records spans end with 全部, and choosing it is the selected span", () => {
@@ -569,10 +763,22 @@ test("the top bar keeps the gear on the name's row; the sheet never lets it wrap
   assert.match(bar, /align-items:center/);
   assert.ok(!/flex-wrap:wrap/.test(bar), "the gear never wraps onto its own line");
   assert.match(rule(".fw-gear"), /flex:0 0 auto/, "and cannot be squeezed out of the row");
-  assert.match(rule(".fw-brand"), /font-size:20px/, "the brand reads as a title, not another navigation row");
-  assert.match(rule(".fw-brand"), /font-weight:700/, "the brand keeps a strong title weight");
   const narrow = /@container\(max-width:760px\)\{\.fw\{[^\n]*/.exec(SOURCE)?.[0] ?? "";
   assert.ok(!/\.fw-brandbar\{flex-direction:column/.test(narrow), "the drawer keeps the full horizontal header");
+});
+
+test("the shared visual system is restrained and follows both host themes", () => {
+  const styles = SOURCE.slice(SOURCE.indexOf("const WB_CSS="), SOURCE.indexOf("function WIcon"));
+  assert.doesNotMatch(styles, /linear-gradient|fw-home-hero/, "the home page has no decorative hero or repeated title");
+  assert.match(styles, /\.fw-btn\.primary\{background:var\(--dsw-alias-button-primary-fill\);border-color:transparent;color:var\(--dsw-alias-label-primary-foreground\)\}/);
+  assert.match(styles, /\.fw-nav-item\.active\{background:var\(--sel\);color:var\(--ink\)/, "selection uses the host's active-fill token, visible in light and dark");
+  assert.match(styles, /--hover:var\(--dsw-alias-interactive-bg-hover\);--press:var\(--dsw-alias-interactive-bg-active\);--sel:var\(--dsw-alias-button-ghost-active-fill\)/, "hover and selection never reuse bg-layer-2, which is pure white in light mode");
+  assert.match(styles, /\.fw :is\(input,textarea,select\):focus-visible\{outline:2px solid var\(--blue\)/, "keyboard focus remains visible");
+  assert.match(styles, /@media\(prefers-reduced-motion:reduce\)/);
+  assert.match(SOURCE, /\.fww-btn\.primary\{background:var\(--dsw-alias-label-primary\);border-color:var\(--dsw-alias-label-primary\);color:var\(--dsw-alias-bg-base\)\}/, "the primary action keeps its contrast when the dark theme brand is light");
+  assert.doesNotMatch(SOURCE, /\.fww-btn\.primary\{[^}]*color:#fff/);
+  assert.doesNotMatch(SOURCE, /--dsw-alias-state-warning-primary|--dsw-alias-state-business-primary|--dsw-alias-label-tertiary/, "no stale token silently falls back to a light-only colour");
+  for (const page of ["fww", "fwa", "fzwh"]) assert.match(SOURCE, new RegExp(`@container\\(max-width:760px\\)\\{\\.${page}\\{`), `${page} responds to the panel width`);
 });
 
 test("the Codex line reads set up or not set up; the count and folder are in the hover text", () => {
@@ -735,8 +941,25 @@ const TEMPLATES = [
 ];
 const DIGESTS = [0, "digests", null, null, "", [], "", "", null];
 
+test("legacy reports are read-only by default: existing reports stay, generation and template editing are hidden", () => {
+  const env = load();
+  const { render, dict } = env;
+  env.seedTemplates(TEMPLATES);
+  const tree = render([...DIGESTS.slice(0, 5), [{ id: "old-1", title: "旧版周报", kind: "weekly", status: "done", createdAt: 1, range: { label: "本周" } }], ...DIGESTS.slice(6)]);
+  assert.equal(find(tree, n => n.props?.className === "fw-tpl").length, 0, "no template authoring UI by default");
+  assert.equal(find(tree, n => n.type === "button" && text(n) === dict.wb_newTemplate).length, 0);
+  assert.equal(find(tree, n => n.type === "button" && text(n) === dict.wb_generate).length, 0);
+  assert.match(text(tree), /旧版报告仅保留查看与导出/);
+  assert.match(text(tree), /旧版周报/, "existing reports remain listed and openable");
+  const go = find(tree, n => n.type === "button" && text(n) === dict.wb_goWeekly)[0];
+  assert.ok(go, "a path to the new weekly review");
+  go.props.onClick();
+  assert.equal(env.view(), "weekly");
+});
+
 test("the Digests page offers templates instead of a text box, and can add its own", () => {
   const env = load();
+  env.Workbench.interfaceFeatures.accept({ legacyReportsEnabled: true });
   const { render, dict } = env;
   env.seedTemplates(TEMPLATES);
   const tree = render(DIGESTS);
@@ -755,6 +978,7 @@ test("the Digests page offers templates instead of a text box, and can add its o
 
 test("generating from a template asks for that template, not a typed request", () => {
   const env = load();
+  env.Workbench.interfaceFeatures.accept({ legacyReportsEnabled: true });
   const { render } = env;
   env.seedTemplates(TEMPLATES);
   const posts = [];
@@ -772,6 +996,7 @@ test("generating from a template asks for that template, not a typed request", (
 
 test("a new template form saves a name, an instruction and a range", () => {
   const env = load();
+  env.Workbench.interfaceFeatures.accept({ legacyReportsEnabled: true });
   const { render, dict } = env;
   env.seedTemplates(TEMPLATES);
   const tree = render(DIGESTS);
@@ -796,6 +1021,7 @@ test("a new template form saves a name, an instruction and a range", () => {
 
 test("your own template can be edited and deleted; the shipped ones offer neither", () => {
   const env = load();
+  env.Workbench.interfaceFeatures.accept({ legacyReportsEnabled: true });
   const { render, dict } = env;
   env.seedTemplates(TEMPLATES);
   const posts = [];
@@ -1138,4 +1364,40 @@ test('retry after source-reading failure preserves the requested session before 
   assert.equal(requests[0].session, saved.session);
   assert.equal(requests[0].range, 'session');
   assert.equal(requests[0].rangeLocked, true);
+});
+
+test("primary and secondary buttons keep contrast on hover, focus and disabled states", () => {
+  assert.match(SOURCE, /\.fww \.fww-btn\.primary:hover:not\(:disabled\)[^{]*\{background:var\(--dsw-alias-label-primary\);border-color:var\(--dsw-alias-label-primary\);color:var\(--dsw-alias-bg-base\)\}/,
+    "hovering a primary weekly action keeps its dark fill and light label");
+  assert.match(SOURCE, /\.fww \.fww-btn\.primary:disabled\{background:var\(--dsw-alias-label-primary\)/,
+    "a disabled primary weekly action never swaps to a light background under white text");
+  assert.doesNotMatch(SOURCE, /\.fww button,\.fww input,\.fww select\{font:inherit;color:inherit\}/,
+    "the button reset never overrides .fww-btn text colour through higher specificity");
+  assert.match(SOURCE, /\.fwa \.fwa-btn\.primary:hover:not\(:disabled\)\{background:var\(--dsw-alias-button-primary-hover\);border-color:transparent;color:var\(--dsw-alias-label-primary-foreground\)\}/,
+    "artifact primary actions keep label contrast on hover too");
+});
+
+test("every Focusing page shares the same outer width, padding and header typography", () => {
+  const grab = sel => {
+    const re = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{([^}]*)\\}", "g");
+    const m = [...SOURCE.matchAll(re)].map(x => x[1]).filter(b => !b.startsWith("padding:48px"));
+    return m[0] || "";
+  };
+  for (const rule of [".fw-page", ".fww", ".fwa", ".fzwh"]) {
+    const body = grab(rule);
+    assert.match(body, /max-width:1080px/, `${rule} max-width is 1080px`);
+    assert.match(body, /margin:0 auto/, `${rule} is centered`);
+  }
+  assert.match(grab(".fw-page"), /padding:32px 32px 64px/);
+  assert.match(grab(".fww"), /padding:32px 32px 64px/);
+  assert.match(grab(".fwa"), /padding:32px 32px 64px/);
+  assert.match(grab(".fzwh"), /padding:32px 32px 64px/);
+  assert.match(grab(".fw .fw-todos"), /padding:32px 32px 64px/);
+  for (const sel of [".fww-head h1", ".fwa-head h1", ".fzwh-title h1"]) {
+    assert.match(grab(sel), /font-size:22px/, `${sel} uses 22px page title`);
+  }
+  assert.match(SOURCE, /\.fw-page-head \.fw-h2,[^{]+\{font-size:22px/, "shared page header uses 22px");
+  for (const sel of [".fww", ".fwa", ".fzwh"]) {
+    assert.ok(SOURCE.includes(`@container(max-width:760px){${sel}{padding:48px 20px 52px}`) || SOURCE.includes(`padding:48px 20px 52px}`), `${sel} shares narrow padding`);
+  }
 });
