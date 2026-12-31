@@ -16,6 +16,7 @@
 - 通过 CSS 桥接（不修改 dsh-remote）让 Focusing 顶栏在 IDE 模式下保持可见、可点击：IDE 外壳从顶栏下方开始，顶栏横跨整个窗口（macOS 留出交通灯位置），IDE 期间隐藏 DSH 原生左上角按钮与 Focusing 启动图标。
 - 隐藏 dsh-remote 的 IDE 标题条（本地工作区标题、会话工具、返回普通模式），IDE 主体直接从顶栏下方开始；IDE 期间停用 Focusing 的全宽 fixed 会话 Header 与根元素留白。
 - IDE 聊天栏始终显示普通模式的工具（创造模式、IDE 模式、工具栏），与视图标签同一行并在窄栏时自动换行；IDE 模式下「IDE 模式」按钮文案切换为「返回普通模式」（取自 dsh-remote 本地化文案），退出后恢复。
+- 新增 IDE 模式兼容性检查：Host 接口 `/api/dsh-focusing.ide-compat` 读取已安装的 dsh-remote 版本，只允许经验证的版本（当前 `2.9.0`）；客户端在进入前检查顶栏和会话 Header 的 DOM 契约，进入后验证 IDE 外壳标记与顶栏偏移，不兼容时阻止进入或自动退出 IDE 并提示。
 - 兼容依赖 dsh-remote 的 `data-rw-ide-*` 属性与头部结构，dsh-remote 更新后可能需要同步调整。
 
 ### 四象限待办
@@ -26,7 +27,7 @@
 ### 验证与发布
 
 - 版本号更新为 `0.3.0-dev.2`，npm 预发布使用 `dev` dist-tag。
-- 全量测试 685 项通过，`npm run check` 和 `git diff --check` 通过。
+- 全量测试 688 项通过，`npm run check` 和 `git diff --check` 通过。
 
 ## 0.3.0-dev.1（2026-12-30）
 

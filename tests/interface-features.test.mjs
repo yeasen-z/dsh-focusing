@@ -272,6 +272,16 @@ test('dsh-remote IDE mode stays below the top bar',()=>{
   assert.match(tabsBody,/document\.querySelector\('\[data-rw-ide-exit\]'\)\?\.textContent\?\.trim\(\)/,'the localized exit label is taken from dsh-remote');
   assert.match(tabsBody,/if \(wanted && span\.textContent !== wanted\) span\.textContent = wanted;/,'the IDE toggle shows the exit label while the IDE is active');
 });
+test('IDE mode is blocked when dsh-remote is unverified or its DOM contract is missing',()=>{
+  assert.match(source,/const ROUTE_IDE_COMPAT = '\/api\/dsh-focusing\.ide-compat';/,'the compatibility endpoint is defined');
+  assert.match(source,/function installIdeCompatibilityGuard\(\)/,'a runtime guard is installed with the top bar');
+  assert.match(source,/fetch\(ROUTE_IDE_COMPAT, \{ credentials: 'same-origin' \}\)/,'the guard asks the Host for the installed dsh-remote version');
+  assert.match(source,/if \(versionBlocked \|\| blocked \|\| !preflight\(\)\)/,'incompatible clicks are prevented before entering IDE mode');
+  assert.match(source,/const header = select\('\[data-phase\] header\[data-window-drag\]'\);/,'the conversation header shape is part of the contract');
+  assert.match(source,/const chat = select\('\[data-rw-ide-chat\]'\);/,'the IDE chat marker is verified after entry');
+  assert.match(source,/parseFloat\(shellStyle\.top\)/,'the IDE shell offset is verified to sit below the top bar');
+  assert.match(source,/disposeIdeGuard = installIdeCompatibilityGuard\(\);/,'the guard follows the top bar lifetime');
+});
 test('closing the active tab selects its neighbour; closing the last returns to Focusing',()=>{
   const env=harness();env.storage.set('dsh-focusing.open-session-tabs.v2',JSON.stringify(['a','b']));
   env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
