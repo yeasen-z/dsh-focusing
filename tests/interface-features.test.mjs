@@ -238,7 +238,7 @@ test('the tab bar portals into the frame overlay so the right column cannot clip
 test('the top bar is the outermost layer and the right sidebar opens beneath it',()=>{
   assert.match(source,/:root\{--focusing-topbar-h:44px\}/,'one height token defines the top bar');
   assert.match(source,/\.focusing-recent-bar\[data-overlay\]\{[^}]*position:absolute;[^}]*left:var\(--focusing-topbar-left,0px\);right:0;[^}]*background:var\(--dsw-alias-bg-base\);/,'the portaled bar spans to the window edge above the right column');
-  assert.doesNotMatch(source,/\.focusing-recent-bar\[data-overlay\]\{[^}]*border-bottom/,'the top bar adds no extra rule under the tabs');
+  assert.doesNotMatch(source,/^\.focusing-recent-bar\[data-overlay\]\{[^}]*border-bottom/m,'normal mode adds no extra rule under the tabs');
   assert.match(source,/\.focusing-recent-bar\{[^}]*padding:9px 8px 3px;/,'tabs are 32px tall centred on the native leading-control line (centre 25px)');
   assert.match(source,/\.focusing-recent-tab button\{[^}]*font-size:14px/,'session tab labels are larger than the old 13px');
   assert.match(source,/\$\{HEADER_WITH_SESSION_TABS\}\{padding-top:0;grid-template-columns:minmax\(0,1fr\)\}/,'the session header keeps native flow layout');
@@ -257,6 +257,7 @@ test('dsh-remote IDE mode stays below the top bar',()=>{
   assert.match(source,/html:has\(\[data-conversation-header-leading\] \.focusing-recent-seat\) \[data-rw-ide-shell\]\{top:calc\(var\(--dsh-windows-titlebar-height,0px\) \+ var\(--focusing-topbar-h\)\)\}/,'the IDE shell starts below the top bar');
   assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-header\]\{display:none!important\}/,'the redundant IDE title bar is hidden');
   assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \.focusing-recent-bar\[data-overlay\]\{left:0;padding-left:84px\}/,'the bar spans the full window');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \.focusing-recent-bar\[data-overlay\]\{border-bottom:0\.5px solid var\(--dsw-alias-border-l3\);box-shadow:0 1px 2px/,'a rule separates the top bar from the IDE panes');
   assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] \[data-rw-ide-toggle\]\{display:inline-flex!important\}/,'the normal IDE 模式 toggle stays available in the chat header');
   assert.match(source,/\[data-rw-ide-chat\] header\[data-window-drag\] div:has\(>\[data-slot="conversation\.session\.header\.actions"\]\),html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] header\[data-window-drag\] div:has\(>\[data-slot="conversation\.session\.header\.utilities"\]\)\{display:flex!important;flex-wrap:wrap!important/,'the IDE chat pane always shows its tools like the normal mode');
   assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-shell-leading\],html:has\(\[data-rw-ide-shell\]\) \.focusing-window-launcher\{display:none!important\}/,'native leading controls and the launcher stand down in IDE mode');
