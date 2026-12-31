@@ -81,6 +81,8 @@ test('native chrome launcher toggles between the current session and Focusing',(
   tree=render();button=nodes(tree,n=>n.props.className==='focusing-window-launcher')[0];
   assert.equal(button.props.title,'返回会话');assert.equal(button.children[0].type.name,'UndoIcon');button.props.onClick();assert.equal(returned,1);
   tree=render();button=nodes(tree,n=>n.props.className==='focusing-window-launcher')[0];assert.equal(button.props.title,'Focusing');
+  panel='plugins';tree=render();assert.equal(nodes(tree,n=>n.props?.className==='focusing-window-launcher').length,0,'the launcher is hidden on other panels so it cannot cover their titles');
+  panel=null;tree=render();assert.equal(nodes(tree,n=>n.props?.className==='focusing-window-launcher').length,1,'the launcher returns on conversation pages');
   const css=nodes(tree,n=>n.type==='style')[0].children.join('');
   assert.match(css,/left:var\(--dsh-frame-leading-clearance,84px\)/);
   assert.match(css,/div:has\(> \[data-shell-leading\]\) \.focusing-window-launcher\{display:flex\}/);
