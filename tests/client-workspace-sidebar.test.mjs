@@ -113,13 +113,14 @@ test("AppShell owns the frame, page canvas, drawer scrim and toast for every pag
   const Shell = env.Workbench.appShell.AppShell;
   let nav = false;
   const base = {
-    t: t(env.dictionary), view: "records", navOpen: false, setNavOpen: value => { nav = typeof value === "function" ? value(nav) : value; },
+    t: t(env.dictionary), view: "records", themeId: "focusing", navOpen: false, setNavOpen: value => { nav = typeof value === "function" ? value(nav) : value; },
     mainFlush: false, sidebar: [{ type: "aside", props: { className: "page-nav" }, children: [] }],
     dialog: null, toast: "已保存",
   };
   let tree = env.render(Shell, { ...base, children: { type: "section", props: { className: "page-content" }, children: [] } });
   assert.equal(tree.props.className, "fw");
   assert.equal(tree.props["data-focusing-shell"], "records");
+  assert.equal(tree.props["data-focusing-theme"], "focusing");
   const main = nodes(tree, n => n.type === "main")[0];
   assert.equal(main.props.className, "fw-main");
   assert.equal(main.props["data-focusing-page"], "records");

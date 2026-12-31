@@ -91,6 +91,20 @@ test('a quadrant header + button opens the full form pre-set to that quadrant',a
  assert.equal(field(app.render(),'Quadrant').props.value,'plan');app.dispose();
 });
 
+test('quadrant add opens a modal dialog instead of squeezing a form into the card, and closes on Escape',async()=>{
+ const app=mount(()=>response([]));app.render();await tick();
+ find(app.render(),n=>n.type==='button'&&n.props['aria-label']==='Quick add · Plan ahead')[0].props.onClick();
+ let tree=app.render();
+ const dialog=find(tree,n=>n.props?.role==='dialog')[0];
+ assert.ok(dialog,'a modal dialog opens');
+ const section=find(tree,n=>n.props?.['data-quadrant']==='plan'&&n.props?.className==='fw-todo-quadrant')[0];
+ assert.equal(find(section,n=>n.type==='form').length,0,'the quadrant card itself is not expanded by the form');
+ assert.equal(field(tree,'Quadrant').props.value,'plan');
+ assert.ok(button(tree,'Save'));
+ find(tree,n=>n.props?.className==='fw-todo-dialog-scrim')[0].props.onKeyDown({key:'Escape',preventDefault(){},stopPropagation(){}});
+ tree=app.render();assert.equal(find(tree,n=>n.type==='form').length,0);app.dispose();
+});
+
 test('inline create edits all fields, sends only task fields, and moves task by quadrant',async()=>{
  const app=mount(c=>response(c.body?[task({...c.body.task})]:[]));app.render();await tick();
  button(app.render(),'Quick add').props.onClick();

@@ -84,6 +84,16 @@ test("tool-only consecutive assistant rounds render as one grouped call run", ()
   assert.equal(find(tree, n => n.props?.className === "fz-call").length, 2, "calls remain individually inspectable inside the group");
 });
 
+test("turning the Theme off keeps the dashboard pages instead of blanking the panel", () => {
+  const env = load();
+  env.Workbench.interfaceFeatures.accept({ themeEnabled: false });
+  const tree = env.render([0, "todos", null, null, "", [], "", "", null]);
+  assert.equal(find(tree, n => n.props?.["data-focusing-dashboard-only"]).length, 1);
+  assert.equal(find(tree, n => n.type?.name === "Todos").length, 1, "the todo page still renders");
+  assert.equal(find(tree, n => n.props?.className === "fw-nav").length, 0, "the custom Focusing shell is not mounted");
+  assert.equal(find(tree, n => n.props?.["data-focusing-dashboard-only"]).length, 1);
+});
+
 test("home leads with resumable recent sessions and drops duplicate metric and nav cards", () => {
   const env = load();
   const { render, dict } = env;

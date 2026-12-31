@@ -31,13 +31,32 @@ function harness() {
 function nodes(node,predicate,out=[]) { if(Array.isArray(node))node.forEach(n=>nodes(n,predicate,out));else if(node&&typeof node==='object'){if(predicate(node))out.push(node);nodes(node.children||[],predicate,out);}return out; }
 
 test('interface settings keep the native workspace sidebar by default and sanitize size',()=>{
-  assert.deepEqual(normalizeInterfacePreferences(),{sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:true,workspaceSidebarEnabled:false,legacyReportsEnabled:false,nativeHistoryToolsEnabled:true,focusingAskHidden:true});
+   assert.deepEqual(normalizeInterfacePreferences(),{themeEnabled:true,themeId:'focusing',sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:true,workspaceSidebarEnabled:false,legacyReportsEnabled:false,nativeHistoryToolsEnabled:true,focusingAskHidden:true});
   const saved=normalizeSettings({sidebarFontEnabled:true,sidebarFontSize:18,recentTabsEnabled:true});
   assert.equal(saved.sidebarFontSize,18);assert.equal(saved.recentTabsEnabled,true);
   const disabled=normalizeSettings({...saved,sidebarFontEnabled:false});
   assert.equal(disabled.sidebarFontEnabled,false);assert.equal(disabled.recentTabsEnabled,true);assert.equal(disabled.sidebarFontSize,18);
   assert.equal(normalizeSettings({sidebarFontSize:999}).sidebarFontSize,20);
   assert.equal(normalizeSettings({sidebarFontSize:NaN,sidebarFontEnabled:'true'}).sidebarFontSize,14);
+ });
+ test('the Theme switch turns the complete visual layer on or off',()=>{
+   assert.match(source,/className:'fws-theme-card'/);assert.match(source,/cur\.themeEnabled!==false/);
+   assert.match(source,/\.fws-theme-switch span\{display:block;width:16px;height:16px/,'the switch thumb renders inside a real-sized pill track');
+   assert.match(source,/acceptInterfacePreferences\(b\.settings,\{applyTheme:false\}\)/);
+   assert.match(source,/settingsSavedRestart/);
+   assert.equal(normalizeInterfacePreferences({themeEnabled:true}).themeId,'focusing');
+   assert.deepEqual(normalizeInterfacePreferences({themeEnabled:false}),{themeEnabled:false,themeId:'dashboard',sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:true,workspaceSidebarEnabled:false,legacyReportsEnabled:false,nativeHistoryToolsEnabled:true,focusingAskHidden:true});
+   assert.deepEqual(normalizeInterfacePreferences({themeId:'compact'}).themeId,'focusing');
+ });
+test('a saved Theme change waits for the next plugin load',()=>{
+  const env=harness(),f=env.Workbench.interfaceFeatures;
+  assert.equal(env.mounted.has('conversation.header.leading'),true);
+  f.accept({themeEnabled:false});
+  assert.equal(env.mounted.has('conversation.header.leading'),false);
+  f.accept({themeEnabled:true},{applyTheme:false});
+  assert.equal(env.mounted.has('conversation.header.leading'),false,'the open page keeps its active Theme');
+  f.accept({themeEnabled:true});
+  assert.equal(env.mounted.has('conversation.header.leading'),true,'the next plugin load applies the saved Theme');
 });
 test('saved checkbox values mount only their own feature and unload removes both',()=>{
   const env=harness(), f=env.Workbench.interfaceFeatures;
@@ -56,7 +75,7 @@ test('native chrome launcher toggles between the current session and Focusing',(
   const env=harness();const entry=env.mountedById.get('focusing-window-launcher');
   assert.ok(entry);let panel=null,opened=0,returned=0;
   const props={...entry.options.inject(),usePanelInfo:f=>f({activePanelId:panel}),open:()=>{opened++;panel='focusing';},back:()=>{returned++;panel=null;}};
-  const render=()=>env.render(entry.component,props);
+   const render=()=>{const tree=env.render(entry.component,props);return typeof tree?.type==='function'?env.render(tree.type,tree.props):tree;};
   let tree=render();let button=nodes(tree,n=>n.props.className==='focusing-window-launcher')[0];
   assert.equal(button.props.title,'Focusing');button.props.onClick();assert.equal(opened,1);
   tree=render();button=nodes(tree,n=>n.props.className==='focusing-window-launcher')[0];
@@ -65,8 +84,9 @@ test('native chrome launcher toggles between the current session and Focusing',(
   const css=nodes(tree,n=>n.type==='style')[0].children.join('');
   assert.match(css,/left:var\(--dsh-frame-leading-clearance,84px\)/);
   assert.match(css,/div:has\(> \[data-shell-leading\]\) \.focusing-window-launcher\{display:flex\}/);
-  assert.match(source,/\.focusing-recent-bar\[data-floating\]\{[^}]*pointer-events:none/,'floating tabs let fullscreen controls receive clicks outside the tabs');
-  assert.match(source,/\.focusing-recent-bar\[data-floating\] \.focusing-recent-track\{[^}]*pointer-events:auto/,'session tabs remain clickable inside the floating bar');
+   assert.match(source,/\.focusing-recent-bar\{[^}]*background:transparent/,'inline tabs keep the header background clean');
+   assert.match(source,/grid-template-columns:minmax\(0,1fr\) auto auto auto;column-gap:8px;container:focusing-conversation-header \/ inline-size/,'view tabs and native header controls share one row');
+   assert.match(source,/\.focusing-recent-track\{[^}]*overflow-x:auto/,'session tabs scroll horizontally within the centre column');
   env.dispose();assert.equal(env.mountedById.has('focusing-window-launcher'),false);
 });
 test('browser adapter stays identical to backend normalization and scoped CSS',()=>{
@@ -103,9 +123,68 @@ test('topbar positioning does not depend on native conversation view tabs',()=>{
   const props={...entry.options.inject(),useSessions:f=>f({phase:'ready',byId:{}})};
   const tree=env.render(entry.component,props);
   const css=nodes(tree,n=>n.type==='style')[0].children.join('');
-  assert.match(css,/header:has\(\[data-conversation-header-leading\] \.focusing-recent-seat\)\{padding-top:5px\}/);
+  assert.match(css,/header:has\(\[data-conversation-header-leading\] \.focusing-recent-seat\)\{padding-top:0;grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(css,/grid-template-columns:minmax\(0,1fr\) auto auto auto;column-gap:8px/,'view tabs and native header controls share one row');
+  assert.match(css,/:is\(\[class\$="_titleRow"\],\[class\*="_titleRow "\]\)/,'the native title row joins the header grid');
+  assert.match(css,/:is\(\[class\$="_titleCluster"\],\[class\*="_titleCluster "\]\)\{display:contents\}/,'title controls become header grid items');
+  assert.match(css,/:is\(\[class\$="_headerActions"\],\[class\*="_headerActions "\]\)\{grid-column:2;grid-row:3;justify-self:end/,'preset and IDE controls sit on the view-tab row, right aligned');
+  assert.match(css,/:is\(\[class\$="_tabs"\],\[class\*="_tabs "\]\)\{grid-column:1;grid-row:3;/,'view tabs stay on the left of that same row');
   assert.equal(tree.props.className,'focusing-recent-seat','the header keeps a seat for the row');
   assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-bar').length,1,'without a portal the bar stays inline');
+  env.dispose();
+});
+test('topbar groups session tabs by workspace with Edge-like collapsible group labels',()=>{
+  const env=harness();
+  env.storage.set('dsh-focusing.open-session-tabs.v2',JSON.stringify(['b1','a1','b2','a2','u1']));
+  env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
+  const entry=env.mounted.get('conversation.header.leading');
+  const list={phase:'ready',byId:{
+    a1:{title:'A1',retainedBy:{mainView:1}},a2:{title:'A2'},
+    b1:{title:'B1',running:true},b2:{title:'B2'},
+    u1:{title:'U1'},
+  }};
+  const workspaces={items:[
+    {workspaceId:'wa',title:'Alpha',path:'/work/alpha',sessionIds:['a1','a2']},
+    {workspaceId:'wb',title:'Beta',path:'/work/beta',sessionIds:['b1','b2']},
+  ],archivedSessionIds:[]};
+  const props={...entry.options.inject(),useSessions:f=>f(list),useWorkspaces:f=>f(workspaces),usePanelInfo:f=>f({activePanelId:null})};
+  const render=()=>env.render(entry.component,props);
+
+  const blocks=env.Workbench.interfaceFeatures.groupRecentTabsByWorkspace(['b1','a1','b2','a2','u1'],list,workspaces);
+  assert.deepEqual(Array.from(blocks,b=>b.key),['ws:wb','ws:wa','ungrouped']);
+  assert.deepEqual(Array.from(blocks[0].ids),['b1','b2']);
+  assert.deepEqual(Array.from(blocks[1].ids),['a1','a2']);
+  assert.deepEqual(env.Workbench.interfaceFeatures.groupRecentTabsByWorkspace(['x'],{byId:{x:{title:'X',cwd:'/work/alpha/'}}},{items:workspaces.items.map(w=>({...w,sessionIds:[]}))})[0].workspaceId,'wa','cwd fallback joins the matching workspace');
+
+  let tree=render();
+  let groups=nodes(tree,n=>typeof n.props.className==='string'&&n.props.className.startsWith('focusing-ws-group'));
+  assert.deepEqual(groups.map(g=>g.props['data-workspace-group']),['wb','wa']);
+  assert.deepEqual(nodes(groups[0],n=>n.props.className==='focusing-recent-open').map(n=>n.props.title),['B1','B2'],'B tabs cluster together even when opened apart');
+  assert.deepEqual(nodes(groups[1],n=>n.props.className==='focusing-recent-open').map(n=>n.props.title),['A1','A2']);
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-open').length,5,'ungrouped tabs stay visible without a label pill');
+  const colors=groups.map(g=>g.props.style['--ws-color']);
+  assert.notEqual(colors[0],colors[1]);
+
+  nodes(tree,n=>n.props.className==='focusing-ws-label')[0].props.onClick();
+  tree=render();
+  groups=nodes(tree,n=>typeof n.props.className==='string'&&n.props.className.startsWith('focusing-ws-group'));
+  assert.equal(nodes(groups[0],n=>n.props.className==='focusing-ws-label')[0].props['aria-expanded'],'false');
+  assert.equal(nodes(groups[0],n=>n.props.className==='focusing-recent-open').length,0,'collapsed group hides its background tabs');
+  assert.equal(nodes(groups[0],n=>n.props.className==='focusing-ws-activity').length,1,'collapsed group keeps a running indicator');
+  assert.ok(env.storage.get('dsh-focusing.recent-tab-groups-collapsed.v1').includes('ws:wb'));
+
+  nodes(tree,n=>n.props.className==='focusing-ws-label')[1].props.onClick();
+  tree=render();
+  groups=nodes(tree,n=>typeof n.props.className==='string'&&n.props.className.startsWith('focusing-ws-group'));
+  assert.equal(nodes(groups[1],n=>n.props.className==='focusing-recent-open').map(n=>n.props.title).join(','),'A1','active session stays visible inside a collapsed group');
+  assert.equal(nodes(groups[1],n=>n.props.className==='focusing-ws-count')[0].children[0],'1');
+
+  nodes(tree,n=>n.props.className==='focusing-ws-label')[0].props.onClick();
+  tree=render();
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-open').length,4,'reopening one group keeps the other group collapsed');
+  nodes(tree,n=>n.props.className==='focusing-ws-label')[1].props.onClick();
+  tree=render();
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-open').length,5,'reopening both groups restores every tab');
   env.dispose();
 });
 test('session labels are temporary on first open, pin on double click or new activity, and close individually',()=>{
@@ -136,11 +215,42 @@ test('session labels are temporary on first open, pin on double click or new act
   tree=render();assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-open').length,1);
   env.dispose();
 });
-test('the tab bar floats over the frame so the session right panel does not narrow it',()=>{
-  assert.match(source,/\.focusing-recent-bar\[data-floating\]\{position:absolute;right:0;/,'the floating bar runs to the window edge');
-  assert.match(source,/html\[data-focusing-tabs-floating\] \[data-rightbar-col\] \[data-sidebar-right-panel='push'\]\{top:var\(--focusing-tabs-bottom,0px\)\}/,'the docked right panel starts below the bar');
-  assert.match(source,/querySelector\?\.\(':scope > \[data-shell-overlay\]'\)/,'the bar is placed in the frame overlay layer');
-  assert.match(source,/root\.removeAttribute\('data-focusing-tabs-floating'\)/,'unmounting restores the right panel');
+test('the tab bar portals into the frame overlay so the right column cannot clip it',()=>{
+  assert.doesNotMatch(source,/data-focusing-tabs-floating/,'no old floating state left behind');
+  assert.doesNotMatch(source,/focusing-tabs-bottom/,'the right panel offset is a static token, not JS-measured');
+  const tabsBody=source.slice(source.indexOf('function RecentSessionTabs('),source.indexOf('// Focusing workspace experience layer'));
+  assert.match(tabsBody,/querySelector\?\.\(':scope > \[data-shell-overlay\]'\)/,'the frame overlay is the portal target');
+  assert.match(tabsBody,/createPortal\(h\('nav', \{ \.\.\.barProps, 'data-overlay': '' \}, track\), topbarHost\)/,'the bar portals above every column');
+  assert.match(tabsBody,/column\.getBoundingClientRect\(\)\.left - frame\.getBoundingClientRect\(\)\.left/,'the conversation column left edge drives the fixed header and bar');
+  assert.match(tabsBody,/getComputedStyle\(column\)\.display === 'contents'/,'display:contents slot wrappers are skipped before measuring');
+  assert.match(tabsBody,/document\.documentElement\.style\.setProperty\('--focusing-header-left'/,'the header left offset is published');
+  assert.match(tabsBody,/document\.documentElement\.style\.setProperty\('--focusing-header-h'/,'the measured header height drives the right-panel offset');
+  assert.doesNotMatch(tabsBody,/requestAnimationFrame|setInterval/,'the bar follows the grid without a polling loop');
+  const env=harness();env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
+  const entry=env.mounted.get('conversation.header.leading');
+  const props={...entry.options.inject(),useSessions:f=>f({phase:'ready',byId:{a:{title:'Alpha'}}})};
+  const tree=env.render(entry.component,props);
+  assert.equal(tree.props.className,'focusing-recent-seat');
+  assert.equal(nodes(tree,n=>n.props.className==='focusing-recent-bar').length,1,'the bar renders directly inside its header seat');
+  assert.equal(nodes(tree,n=>n.props['data-floating']!==undefined).length,0,'no floating positioning props');
+  env.dispose();
+});
+test('the top bar is the outermost layer and the right sidebar opens beneath it',()=>{
+  assert.match(source,/:root\{--focusing-topbar-h:44px\}/,'one height token defines the top bar');
+  assert.match(source,/\.focusing-recent-bar\[data-overlay\]\{[^}]*position:absolute;[^}]*left:var\(--focusing-topbar-left,0px\);right:0;[^}]*background:var\(--dsw-alias-bg-base\);/,'the portaled bar spans to the window edge above the right column');
+  assert.doesNotMatch(source,/\.focusing-recent-bar\[data-overlay\]\{[^}]*border-bottom/,'the top bar adds no extra rule under the tabs');
+  assert.match(source,/\.focusing-recent-bar\{[^}]*padding:9px 8px 3px;/,'tabs are 32px tall centred on the native leading-control line (centre 25px)');
+  assert.match(source,/\.focusing-recent-tab button\{[^}]*font-size:14px/,'session tab labels are larger than the old 13px');
+  assert.match(source,/\$\{HEADER_WITH_SESSION_TABS\}\{padding-top:0;grid-template-columns:minmax\(0,1fr\)\}/,'the session header keeps native flow layout');
+  assert.match(source,/\$\{HEADER_WITH_SESSION_TABS\}\{position:fixed;top:var\(--dsh-windows-titlebar-height,0px\);left:var\(--focusing-header-left,0px\);right:0;width:auto;z-index:14\}/,'the whole header spans the window above the right column');
+  assert.match(source,/div:has\(> \[data-slot='conversation\.header'\]\):has\(\[data-conversation-header-leading\] \.focusing-recent-seat\)\{padding-top:var\(--focusing-header-h,84px\);box-sizing:border-box\}/,'the conversation root reserves the fixed header height through the slot outlet wrapper');
+  assert.match(source,/\[data-rightbar-col\] \[data-sidebar-right-panel='push'\]\{top:var\(--focusing-header-h,84px\)\}/,'the right panel starts below the whole session header');
+  assert.match(source,/document\.documentElement\.style\.setProperty\('--focusing-header-h', `\$\{height\}px`\)/,'the full header height is published for the right panel');
+  assert.doesNotMatch(source,/\[data-rightbar-col\]:has\([^)]*\)::before\{/,'no synthetic band above the right column');
+  assert.doesNotMatch(source,/anchor-name|anchor\(/,'no cross-column anchor dependency');
+  assert.doesNotMatch(source,/data-sidebar-right-panel='fullscreen'\]\{top:/,'fullscreen right panels keep native geometry');
+  assert.match(source,/\$\{HEADER_WITH_TABS\} \$\{headerPart\('headerActions'\)\}\{grid-column:2;grid-row:3;justify-self:end/,'native header controls share the view-tab row');
+  assert.match(source,/\$\{HEADER_WITH_TABS\} \$\{headerPart\('tabs'\)\}\{grid-column:1;grid-row:3;box-sizing:border-box;min-height:40px/,'view tabs stay flexible on the left');
 });
 test('closing the active tab selects its neighbour; closing the last returns to Focusing',()=>{
   const env=harness();env.storage.set('dsh-focusing.open-session-tabs.v2',JSON.stringify(['a','b']));
@@ -159,15 +269,19 @@ test('closing the active tab selects its neighbour; closing the last returns to 
 test('interface settings use independent checkboxes and show the size only when checked',()=>{
   const env=harness();
   // SettingsDialog starts with locale tick, selected page, saved settings and edit state.
-  env.hooks.push(0,'interface',{sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:false},null);
+  env.hooks.push(0,'interface',{themeEnabled:false,themeId:'dashboard',sidebarFontEnabled:false,sidebarFontSize:14,recentTabsEnabled:false},null);
   const props={t:k=>env.dictionary[k]||k,subscribeLocale:()=>()=>{},open:false};
   let tree=env.render(env.Workbench.SettingsDialog,props);
-  let checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');
-  assert.equal(checks.length,6);assert.equal(checks[0].props.checked,false);assert.equal(checks[1].props.checked,false);assert.equal(checks[2].props.checked,false);assert.equal(checks[3].props.checked,false);assert.equal(checks[4].props.checked,false);assert.equal(checks[5].props.checked,false);
-  assert.equal(nodes(tree,n=>n.props.type==='range').length,0);
-  checks[0].props.onChange({target:{checked:true}});tree=env.render(env.Workbench.SettingsDialog,props);
-  assert.equal(nodes(tree,n=>n.props.type==='range').length,1);
-  checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');assert.equal(checks[1].props.checked,false);assert.equal(checks[2].props.checked,false);assert.equal(checks[3].props.checked,false);assert.equal(checks[4].props.checked,false);assert.equal(checks[5].props.checked,false);
+   let checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');
+    assert.equal(checks.length,6);assert.equal(checks.every(check=>check.props.checked===false),true);
+   const themeSwitch=nodes(tree,n=>n.props.role==='switch')[0];
+   assert.equal(themeSwitch.props['aria-checked'],'false');
+   themeSwitch.props.onClick();tree=env.render(env.Workbench.SettingsDialog,props);
+   assert.equal(nodes(tree,n=>n.props.role==='switch')[0].props['aria-checked'],'true');
+   assert.equal(nodes(tree,n=>n.props.type==='range').length,0);
+    checks[0].props.onChange({target:{checked:true}});tree=env.render(env.Workbench.SettingsDialog,props);
+    assert.equal(nodes(tree,n=>n.props.type==='range').length,1);
+    checks=nodes(tree,n=>n.type==='input'&&n.props.type==='checkbox');assert.equal(checks[0].props.checked,true);assert.equal(checks.slice(1).every(check=>check.props.checked===false),true);
 });
 
 test('subagents and archived sessions are excluded from restored and current tabs without seeding history',()=>{
