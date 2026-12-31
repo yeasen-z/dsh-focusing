@@ -252,6 +252,26 @@ test('the top bar is the outermost layer and the right sidebar opens beneath it'
   assert.match(source,/\$\{HEADER_WITH_TABS\} \$\{headerPart\('headerActions'\)\}\{grid-column:2;grid-row:3;justify-self:end/,'native header controls share the view-tab row');
   assert.match(source,/\$\{HEADER_WITH_TABS\} \$\{headerPart\('tabs'\)\}\{grid-column:1;grid-row:3;box-sizing:border-box;min-height:40px/,'view tabs stay flexible on the left');
 });
+test('dsh-remote IDE mode stays below the top bar',()=>{
+  assert.match(source,/const NOT_IDE = 'html:not\(:has\(\[data-rw-ide-shell\]\)\)';/,'the IDE shell is detected with :has');
+  assert.match(source,/html:has\(\[data-conversation-header-leading\] \.focusing-recent-seat\) \[data-rw-ide-shell\]\{top:calc\(var\(--dsh-windows-titlebar-height,0px\) \+ var\(--focusing-topbar-h\)\)\}/,'the IDE shell starts below the top bar');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-header\]\{display:none!important\}/,'the redundant IDE title bar is hidden');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \.focusing-recent-bar\[data-overlay\]\{left:0;padding-left:84px\}/,'the bar spans the full window');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] \[data-rw-ide-toggle\]\{display:inline-flex!important\}/,'the normal IDE 模式 toggle stays available in the chat header');
+  assert.match(source,/\[data-rw-ide-chat\] header\[data-window-drag\] div:has\(>\[data-slot="conversation\.session\.header\.actions"\]\),html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] header\[data-window-drag\] div:has\(>\[data-slot="conversation\.session\.header\.utilities"\]\)\{display:flex!important;flex-wrap:wrap!important/,'the IDE chat pane always shows its tools like the normal mode');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-shell-leading\],html:has\(\[data-rw-ide-shell\]\) \.focusing-window-launcher\{display:none!important\}/,'native leading controls and the launcher stand down in IDE mode');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] header\[data-window-drag\] nav\{display:none!important\}/,'the chat pane drops its redundant title nav');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] header\[data-window-drag\]\{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;/,'the chat header lays tools beside the tabs and wraps when needed');
+  assert.match(source,/html:has\(\[data-rw-ide-shell\]\) \[data-rw-ide-chat\] header\[data-window-drag\] div:has\(>\[data-conversation-tabs\]\)\{order:1;width:auto!important;flex:1 1 auto!important;margin:0!important;min-height:30px!important\}/,'view tabs come first on the left');
+  assert.match(source,/header\[data-window-drag\] div:has\(>\[data-conversation-header-corner\]\)\{order:2;display:flex!important;flex-wrap:wrap!important/,'tools take the right side and wrap below tabs when narrow');
+  assert.match(source,/\$\{NOT_IDE\} \$\{HEADER_WITH_SESSION_TABS\}\{position:fixed;/,'the full-width fixed header stands down while the IDE is active');
+  assert.match(source,/\$\{NOT_IDE\} div:has\(> \[data-slot='conversation\.header'\]\):has\(\[data-conversation-header-leading\] \.focusing-recent-seat\)\{padding-top:/,'the conversation root drops the header padding while the IDE is active');
+  const tabsBody=source.slice(source.indexOf('function RecentSessionTabs('),source.indexOf('// Focusing workspace experience layer'));
+  assert.match(tabsBody,/if \(document\.querySelector\('\[data-rw-ide-shell\]'\)\) return;/,'measurements pause while the IDE shell is active');
+  assert.match(tabsBody,/document\.querySelector\('\[data-rw-ide-chat\] \[data-rw-ide-toggle\] span'\)/,'the IDE toggle label is located while the IDE is open');
+  assert.match(tabsBody,/document\.querySelector\('\[data-rw-ide-exit\]'\)\?\.textContent\?\.trim\(\)/,'the localized exit label is taken from dsh-remote');
+  assert.match(tabsBody,/if \(wanted && span\.textContent !== wanted\) span\.textContent = wanted;/,'the IDE toggle shows the exit label while the IDE is active');
+});
 test('closing the active tab selects its neighbour; closing the last returns to Focusing',()=>{
   const env=harness();env.storage.set('dsh-focusing.open-session-tabs.v2',JSON.stringify(['a','b']));
   env.Workbench.interfaceFeatures.accept({recentTabsEnabled:true});
