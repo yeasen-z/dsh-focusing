@@ -84,8 +84,10 @@ test('native chrome launcher toggles between the current session and Focusing',(
   panel='plugins';tree=render();assert.equal(nodes(tree,n=>n.props?.className==='focusing-window-launcher').length,0,'the launcher is hidden on other panels so it cannot cover their titles');
   panel=null;tree=render();assert.equal(nodes(tree,n=>n.props?.className==='focusing-window-launcher').length,1,'the launcher returns on conversation pages');
   const css=nodes(tree,n=>n.type==='style')[0].children.join('');
-  assert.match(css,/left:var\(--dsh-frame-leading-clearance,84px\)/);
+  assert.match(css,/left:var\(--focusing-launcher-left,84px\)/);
   assert.match(css,/div:has\(> \[data-shell-leading\]\) \.focusing-window-launcher\{display:flex\}/);
+  assert.match(source,/node\.style\.setProperty\('--focusing-launcher-left'/,'the launcher is placed from the measured native leading seat');
+  assert.match(source,/seatRect\.right - frameRect\.left \+ 8/,'the launcher clears the native sidebar opener and new-session controls');
    assert.match(source,/\.focusing-recent-bar\{[^}]*background:transparent/,'inline tabs keep the header background clean');
    assert.match(source,/grid-template-columns:minmax\(0,1fr\) auto auto auto;column-gap:8px;container:focusing-conversation-header \/ inline-size/,'view tabs and native header controls share one row');
    assert.match(source,/\.focusing-recent-track\{[^}]*overflow-x:auto/,'session tabs scroll horizontally within the centre column');

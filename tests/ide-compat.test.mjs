@@ -57,14 +57,19 @@ test("the IDE compatibility endpoint reports the verified dsh-remote version", a
   assert.equal(result.installed, true);
   assert.equal(result.version, "2.9.0");
   assert.equal(result.supported, true);
-  assert.deepEqual(result.tested, ["2.9.0"]);
+  assert.deepEqual(result.tested, ["2.9.0", "2.9.1"]);
+  const newer = mount(profileWith("2.9.1"));
+  const current = await newer("/api/dsh-focusing.ide-compat");
+  assert.equal(current.installed, true);
+  assert.equal(current.version, "2.9.1");
+  assert.equal(current.supported, true);
 });
 
 test("an unverified dsh-remote version is unsupported and a missing install is not", async () => {
-  const other = mount(profileWith("2.9.1"));
+  const other = mount(profileWith("2.9.2"));
   const blocked = await other("/api/dsh-focusing.ide-compat");
   assert.equal(blocked.installed, true);
-  assert.equal(blocked.version, "2.9.1");
+  assert.equal(blocked.version, "2.9.2");
   assert.equal(blocked.supported, false);
 
   const missing = mount(profileWith(undefined));
